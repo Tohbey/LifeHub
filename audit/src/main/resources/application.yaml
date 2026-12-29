@@ -57,10 +57,11 @@ management:
 
 lifehub:
   security:
-    issuer: https://auth.homelab.dev/oidc
-    audience: https://api.lifehub.homelab.dev
-    internal-audience: https://internal.lifehub.homelab.dev
-    ca-certificate: homelab-ca.pem
+    issuer: ${LOGTO_ISSUER:https://auth.homelab.dev/oidc}
+    audience: ${LOGTO_AUDIENCE:https://api.lifehub.homelab.dev}
+    internal-audience: ${LOGTO_INTERNAL_AUDIENCE:https://internal.lifehub.homelab.dev}
+    # PEM of the CA behind Logto's TLS certificate (mkcert). Empty: Java's normal trust.
+    ca-certificate: ${LOGTO_CA_CERT:homelab-ca.pem}
   # Every workspace request checks membership with identity-workspace's internal API (ADR 0005).
   membership:
     base-url: ${IDENTITY_WORKSPACE_URL:http://localhost:8080}
