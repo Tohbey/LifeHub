@@ -6,14 +6,17 @@ import { params } from './http-params';
 import { Page } from './models';
 
 export type NotificationType =
-  | 'HOUSEHOLD_INVITATION' | 'HOUSEHOLD_MEMBERSHIP' | 'SHARED_EXPENSE' | 'BUDGET_ALERT' | 'TASK_ASSIGNED'
-  | 'TASK_COMPLETED' | 'TASK_OVERDUE' | 'CALENDAR_UPDATE' | 'CALENDAR_REMINDER' | 'SHOPPING_LIST_UPDATE';
+  | 'HOUSEHOLD_INVITATION' | 'HOUSEHOLD_MEMBERSHIP' | 'SHARED_EXPENSE' | 'BUDGET_ALERT' | 'SAVINGS_GOAL'
+  | 'SUBSCRIPTION_RENEWAL' | 'TASK_ASSIGNED' | 'TASK_COMPLETED' | 'TASK_OVERDUE' | 'CALENDAR_UPDATE'
+  | 'CALENDAR_REMINDER' | 'SHOPPING_LIST_UPDATE';
 
 export interface AppNotification {
   id: string; workspaceId: string | null; type: NotificationType; title: string; body: string;
   link: string | null; count: number; read: boolean; createdAt: string;
 }
-export interface NotificationPreference { type: NotificationType; inApp: boolean; email: boolean; }
+export interface NotificationPreference { type: NotificationType; inApp: boolean; email: boolean; push: boolean; }
+/** Whether the server sends browser push, and the VAPID key browsers subscribe with. */
+export interface PushConfig { enabled: boolean; publicKey: string | null; }
 
 /** notification: the user's notifications and settings. The live stream is in NotificationStream. */
 @Injectable({ providedIn: 'root' })
@@ -49,5 +52,20 @@ export class NotificationApi {
   /** PUT /me/notification-preferences. */
   updatePreferences(preferences: NotificationPreference[]): Promise<NotificationPreference[]> {
     return firstValueFrom(this.http.put<NotificationPreference[]>('/api/v1/me/notification-preferences', { preferences }));
+  }
+
+  /** GET /me/notifications/push/config. */
+  pushConfig(): Promise<PushConfig> {
+    return firstValueFrom(this.http.get<PushConfig>('/api/v1/me/notifications/push/config'));
+  }
+
+  /** PUT /me/notifications/push/subscriptions with the browser's PushSubscription JSON. */
+  savePushSubscription(subscription: PushSubscriptionJSON): Promise<unknown> {
+    return firstValueFrom(this.http.put('/api/v1/me/notifications/push/subscriptions', subscription));
+  }
+
+  /** DELETE /me/notifications/push/subscriptions?endpoint=… */
+  deletePushSubscription(endpoint: string): Promise<unknown> {
+    return firstValueFrom(this.http.delete('/api/v1/me/notifications/push/subscriptions', { params: params({ endpoint }) }));
   }
 }

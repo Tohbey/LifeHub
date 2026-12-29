@@ -3,18 +3,27 @@ import { FormsModule } from '@angular/forms';
 
 import { CalendarEvent, Frequency, PlannerApi } from '../../core/api/planner.api';
 import { WorkspaceService } from '../../core/workspace/workspace.service';
+import { CreateForm } from '../../shared/create-form';
 import { dateTime, toInstant, toLocalInput } from '../../shared/format';
+import { Icon } from '../../shared/icon';
 import { runWithToast } from '../../shared/run';
 import { ToastService } from '../../shared/toast.service';
 
 /** planner calendar for the current workspace: add events with attendees and reminders, cancel them. */
 @Component({
   selector: 'lh-calendar',
-  imports: [FormsModule],
+  imports: [FormsModule, Icon],
   template: `
-    <header class="page-head"><div class="grow"><h1>Calendar</h1><p class="subtitle">Appointments, who is going, and reminders.</p></div></header>
-    <section class="card">
-      <h2>New event</h2>
+    <header class="page-head">
+      <div class="grow"><h1>Calendar</h1><p class="subtitle">Appointments, who is going, and reminders.</p></div>
+      @if (!form.isOpen()) { <button class="button" (click)="form.open()"><lh-icon name="plus" [size]="18" /> New event</button> }
+    </header>
+    @if (form.isOpen()) {
+    <section class="card" data-create-form>
+      <div class="card-head">
+        <h2 class="grow">New event</h2>
+        <button type="button" class="icon-button" (click)="form.close()" aria-label="Close the new event form"><lh-icon name="close" [size]="18" /></button>
+      </div>
       <form class="form" (ngSubmit)="create()">
         <div class="row">
           <label class="grow">Title <input name="title" required maxlength="200" [(ngModel)]="title" /></label>
@@ -57,6 +66,7 @@ import { ToastService } from '../../shared/toast.service';
         <button class="button" [disabled]="busy() || startInPast()">Add event</button>
       </form>
     </section>
+    }
 
     <section class="card">
       <div class="row">
@@ -65,6 +75,7 @@ import { ToastService } from '../../shared/toast.service';
         <label>To <input name="to" type="datetime-local" [(ngModel)]="to" (change)="load()" /></label>
         <label class="checkbox"><input type="checkbox" name="cancelled" [(ngModel)]="includeCancelled" (ngModelChange)="load()" /> Show cancelled</label>
       </div>
+      @if (events().length) {
       <table class="table">
         <thead><tr><th>When</th><th>Event</th><th>Attendees</th><th>Reminder</th><th></th></tr></thead>
         <tbody>
@@ -80,9 +91,12 @@ import { ToastService } from '../../shared/toast.service';
                 @if (e.status === 'ACTIVE') { <button class="button ghost danger" (click)="cancel(e)">Cancel</button> }
               </td>
             </tr>
-          } @empty { <tr><td colspan="5" class="muted">Nothing in this period.</td></tr> }
+          }
         </tbody>
       </table>
+      } @else {
+        <p class="empty-line">Nothing in this period. @if (!form.isOpen()) { <button class="link-button" (click)="form.open()">Add an event</button> }</p>
+      }
     </section>
   `,
 })
@@ -91,6 +105,7 @@ export class Calendar implements OnInit {
   private readonly api = inject(PlannerApi);
   private readonly toasts = inject(ToastService);
 
+  protected readonly form = new CreateForm();
   protected readonly events = signal<CalendarEvent[]>([]);
   protected readonly busy = signal(false);
   protected readonly dateTime = dateTime;

@@ -480,13 +480,15 @@ SSE streams pass through `lifehub-app`, which is Spring Cloud Gateway (WebFlux) 
 
 ### Notification types
 
-Task assignments, calendar reminders, household invitations, shopping list updates, budget alerts.
+Task assignments, calendar reminders, household invitations, shopping list updates, budget alerts, savings goals reached and subscription renewals.
 
 ### How recipients are found
 
 Notification keeps its own copy of workspaces, memberships, names and emails (`directory_*` tables), built from `identity.events`. It does not call identity-workspace to work out who to tell, and it only ever notifies active members of the event's workspace, apart from invitations and removals. On first start it reads every topic from the oldest retained event. A workspace whose identity events are older than Kafka's 14-day retention is filled in once from identity-workspace's internal API when its first event arrives. Emails are only sent to addresses the user has verified.
 
-Shopping updates for the same list are merged into one notification for 10 minutes. Email is opt-in per notification type and off until `EMAIL_ENABLED=true`; failed emails are retried with backoff. The live stream (`/stream`) needs the bearer token in the `Authorization` header, so the PWA uses a fetch-based server-sent events client rather than `EventSource`.
+Shopping updates for the same list are merged into one notification for 10 minutes. Email is opt-in per notification type and off until `EMAIL_ENABLED=true`; failed emails are retried with backoff.
+
+Browser push is opt-in the same way and off until a VAPID key pair is configured (`deploy/env/notification.env.example`). A browser subscribes with the server's public key and the PWA sends the subscription to notification. Messages are encrypted for each browser (RFC 8291) and signed with the VAPID key (RFC 8292), using only the JDK. A push counts as delivered once any of the user's browsers accepts it; subscriptions the push service reports as gone are dropped, and temporary failures are retried with backoff. Because the server sends requests to the subscription URL, only HTTPS URLs on known push services (FCM, Mozilla, Apple, Windows) are accepted. The live stream (`/stream`) needs the bearer token in the `Authorization` header, so the PWA uses a fetch-based server-sent events client rather than `EventSource`.
 
 ### Own data
 
@@ -501,6 +503,8 @@ Shopping updates for the same list are merged into one notification for 10 minut
 | GET | `/api/v1/me/notification-preferences` | Read preferences |
 | PUT | `/api/v1/me/notification-preferences` | Update preferences |
 | GET | `/api/v1/me/notifications/stream` | Live stream (SSE) |
+| GET | `/api/v1/me/notifications/push/config` | Whether browser push is on, and the VAPID public key |
+| PUT, DELETE | `/api/v1/me/notifications/push/subscriptions` | Turn browser push on or off for this browser |
 
 ---
 
@@ -511,7 +515,7 @@ One MySQL server, one **schema per service**, one database user per schema, and 
 | Service | Schema | Main tables |
 |---|---|---|
 | identity-workspace | `lifehub_identity` | `users`, `workspaces`, `households`, `workspace_members`, `household_invitations` |
-| finance | `lifehub_finance` | `categories`, `financial_accounts`, `transactions`, `transaction_splits`, `budgets`, `savings_goals` |
+| finance | `lifehub_finance` | `categories`, `transactions`, `transaction_splits`, `budgets`, `savings_goals`, `savings_contributions`, `recurring_transactions` |
 | planner | `lifehub_planner` | `tasks`, `calendar_events` |
 | shopping-meals | `lifehub_shopping` | `shopping_lists`, `shopping_items`, `recipes`, `meal_plans` |
 | notes | `lifehub_notes` | `notes`, `tags`, `bookmarks` |
@@ -608,7 +612,15 @@ Route order matters: the more specific `/me/notifications` route has a lower `or
 | GET | `/api/v1/workspaces/{id}/budgets` | List budgets |
 | POST | `/api/v1/workspaces/{id}/budgets` | Create budget |
 | PATCH, DELETE | `/api/v1/workspaces/{id}/budgets/{budgetId}` | Change the monthly limit or delete a budget |
-| GET | `/api/v1/workspaces/{id}/savings-goals` | Savings goals |
+| GET, POST | `/api/v1/workspaces/{id}/savings-goals` | List savings goals with their progress, or create one |
+| GET, PATCH, DELETE | `/api/v1/workspaces/{id}/savings-goals/{goalId}` | Read, change or delete a goal (creator, owner or admin to change) |
+| GET, POST | `/api/v1/workspaces/{id}/savings-goals/{goalId}/contributions` | A goal's history, or add money (negative to withdraw) |
+| GET, POST | `/api/v1/workspaces/{id}/finance/recurring-transactions` | Recurring income and expenses (`?subscription=true` for subscriptions), or set one up |
+| GET, PATCH, DELETE | `/api/v1/workspaces/{id}/finance/recurring-transactions/{ruleId}` | Read, change, pause or delete a rule |
+| GET | `/api/v1/workspaces/{id}/finance/subscriptions/summary` | Monthly and yearly subscription cost, and renewals in the next `days` days |
+| GET | `/api/v1/workspaces/{id}/finance/reports/monthly` | Income, expense and net per month (`from`, `to` as `YYYY-MM`) |
+| GET | `/api/v1/workspaces/{id}/finance/reports/categories` | Spending per category against the period before |
+| GET | `/api/v1/workspaces/{id}/finance/reports/members` | What each member paid, their share, and who owes whom |
 
 Example request:
 
@@ -629,13 +641,15 @@ Example request:
 
 The service validates that the payer and every split participant are members of the household workspace, and that the splits sum to `amount`.
 
+A recurring transaction records the same income or expense on a schedule (every N days, weeks, months or years from a start day, optionally until a last day). Finance's scheduler records each occurrence at the start of its day in the workspace's timezone as an ordinary transaction, so it shows in summaries, budgets and reports. Occurrences missed while finance was down are caught up; occurrences while a rule is paused are skipped. A subscription is a recurring expense marked as one: it appears in the subscription summary and can remind its payer 1 to 30 days before it renews. Reports cover whole months in the workspace's timezone, at most 24 at a time.
+
 ### Planner
 
 | Method | Endpoint | Purpose |
 |---|---|---|
 | GET | `/api/v1/workspaces/{id}/tasks` | List tasks |
-| POST | `/api/v1/workspaces/{id}/tasks` | Create task |
-| PATCH | `/api/v1/workspaces/{id}/tasks/{taskId}` | Update task |
+| POST | `/api/v1/workspaces/{id}/tasks` | Create task, optionally repeating (needs a due date) |
+| PATCH | `/api/v1/workspaces/{id}/tasks/{taskId}` | Update task; completing a repeating task creates its next occurrence |
 | DELETE | `/api/v1/workspaces/{id}/tasks/{taskId}` | Delete task (creator, owner or admin) |
 | GET | `/api/v1/workspaces/{id}/events` | List events; a recurring event appears once per occurrence |
 | POST | `/api/v1/workspaces/{id}/events` | Create event, optionally repeating; never starting in the past |
@@ -972,11 +986,13 @@ Alert on: a growing dead-letter topic, consumer lag that keeps rising, and an ou
 
 ### Phase 4: advanced
 
-- Savings goals and subscription tracking
-- Browser push notifications
-- Recurring transactions and tasks
-- Advanced reporting
-- AI assistant and document search (likely new `search` and `ai` modules consuming events)
+| Item | Status |
+|---|---|
+| Savings goals and subscription tracking (`finance`) | Built: `/finance/savings`, `/finance/recurring` (and `/finance/subscriptions`) |
+| Browser push notifications (`notification`) | Built: turned on per device and per type under Profile; needs VAPID keys on the server |
+| Recurring transactions (`finance`) and tasks (`planner`) | Built: Repeat options on the transaction and task forms |
+| Advanced reporting (`finance`) | Built: `/finance/reports` (monthly trend chart, categories against the period before, who owes whom) |
+| AI assistant and document search | Not started (likely new `search` and `ai` modules consuming events) |
 
 ---
 

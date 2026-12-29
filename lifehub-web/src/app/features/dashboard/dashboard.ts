@@ -36,9 +36,11 @@ const HOUR = 3600000;
         <h1>{{ greeting() }}{{ ws.me()?.displayName ? ', ' + ws.me()?.displayName : '' }}</h1>
         <p class="subtitle">{{ householdLine() }}</p>
       </div>
-      <div class="member-stack" aria-hidden="true">
-        @for (m of ws.members().slice(0, 5); track m.userId) { <lh-avatar [name]="m.displayName" [size]="34" /> }
-      </div>
+      @if (ws.members().length > 1) {
+        <div class="member-stack" aria-hidden="true">
+          @for (m of ws.members().slice(0, 5); track m.userId) { <lh-avatar [name]="m.displayName" [size]="34" /> }
+        </div>
+      }
     </header>
 
     <section class="day" aria-labelledby="day-title">
@@ -76,7 +78,7 @@ const HOUR = 3600000;
           </ol>
         </div>
       } @else if (events().data && tasks().data && !overdue().length) {
-        <p class="day-empty">Nothing scheduled or due today. <a routerLink="/calendar">Plan something</a></p>
+        <p class="day-empty">Nothing scheduled or due today. <a routerLink="/calendar" [queryParams]="{ new: 1 }">Plan something</a></p>
       }
     </section>
 
@@ -105,7 +107,7 @@ const HOUR = 3600000;
             <div><dt>Left over</dt><dd [class.negative]="c.net < 0">{{ money(c.net, c.currency) }}</dd></div>
           </dl>
         } @empty {
-          @if (summary().data) { <p class="muted">No money in or out yet this month. <a routerLink="/finance">Record an expense</a></p> }
+          @if (summary().data) { <p class="muted">No money in or out yet this month. <a routerLink="/finance" [queryParams]="{ new: 1 }">Record an expense</a></p> }
         }
         @for (b of budgetTotals(); track b.currency) {
           <p class="small budget-line">{{ money(b.spent, b.currency) }} of {{ money(b.limit, b.currency) }} budgeted</p>
@@ -126,7 +128,7 @@ const HOUR = 3600000;
               <span class="muted small">{{ t.dueAt ? 'Due ' + dateTime(t.dueAt) : 'No due date' }}@if (t.assigneeUserId) {, for {{ ws.name(t.assigneeUserId) }}}</span></li>
           }
         </ul>
-        @if (tasks().data?.length === 0) { <p class="muted">Nothing open. <a routerLink="/tasks">Add a task</a></p> }
+        @if (tasks().data?.length === 0) { <p class="muted">Nothing open. <a routerLink="/tasks" [queryParams]="{ new: 1 }">Add a task</a></p> }
       </section>
 
       <section class="band" aria-labelledby="coming-title">
@@ -156,8 +158,10 @@ const HOUR = 3600000;
     .member-stack { display: flex; }
     .member-stack lh-avatar { margin-left: -8px; border: 2px solid var(--bg); border-radius: 50%; }
 
-    /* The day strip: the one bold element on the page. */
-    .day { margin: 0 -32px 32px; padding: 24px 32px 28px; background: var(--shelf); }
+    /* The day strip: the one bold element on the page. On wide screens a panel inside the column, not a bleed:
+       the column is capped at 1160px, so a bleed reached the rail on the left but stopped short of the window on the right.
+       Phones bleed to both edges. */
+    .day { margin: 0 0 32px; padding: 24px 28px 28px; background: var(--shelf); border-radius: var(--radius); }
     .day-head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 8px; }
     .day-head h2 { font-size: 1.75rem; margin: 0; letter-spacing: -0.02em; }
     .day-legend { display: flex; gap: 16px; font-size: .875rem; color: var(--text-2); }
@@ -199,7 +203,7 @@ const HOUR = 3600000;
     .budget-line { margin: 8px 0 0; color: var(--text-2); }
 
     @media (max-width: 860px) {
-      .day { margin: 0 -16px 28px; padding: 20px 16px; }
+      .day { margin: 0 -16px 28px; padding: 20px 16px; border-radius: 0; }
       .day-head h2 { font-size: 1.375rem; }
       /* On phones the strip reads as a timed list, top to bottom. */
       .strip { height: auto; margin: 0; }

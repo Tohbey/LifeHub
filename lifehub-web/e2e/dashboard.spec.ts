@@ -68,7 +68,7 @@ test.describe('home page', () => {
     await page.goto('/');
 
     await expect(page.getByText('Nothing scheduled or due today.')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Plan something' })).toHaveAttribute('href', '/calendar');
+    await expect(page.getByRole('link', { name: 'Plan something' })).toHaveAttribute('href', '/calendar?new=1');
     await expect(page.getByRole('region', { name: 'Needs attention' })).toContainText('Nothing is waiting on you.');
   });
 

@@ -15,6 +15,7 @@ import com.lifehub.planner.repository.AttendeeRepository;
 import com.lifehub.planner.repository.CalendarEventRepository;
 import com.lifehub.planner.repository.TaskRepository;
 import com.lifehub.starter.events.DomainEventPublisher;
+import com.lifehub.starter.recurrence.RecurrenceCalculator;
 import com.lifehub.starter.membership.WorkspaceTimezones;
 
 import lombok.RequiredArgsConstructor;

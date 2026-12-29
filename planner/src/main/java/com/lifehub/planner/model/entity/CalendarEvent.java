@@ -15,6 +15,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import com.lifehub.starter.persistence.AssignedIdEntity;
+import com.lifehub.starter.recurrence.Frequency;
 
 import lombok.AccessLevel;
 import lombok.Getter;

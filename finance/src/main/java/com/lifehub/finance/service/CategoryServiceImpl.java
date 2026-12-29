@@ -15,6 +15,7 @@ import com.lifehub.finance.model.dto.UpdateCategoryRequest;
 import com.lifehub.finance.model.entity.Category;
 import com.lifehub.finance.repository.BudgetRepository;
 import com.lifehub.finance.repository.CategoryRepository;
+import com.lifehub.finance.repository.RecurringTransactionRepository;
 import com.lifehub.finance.repository.TransactionRepository;
 import com.lifehub.starter.id.Ids;
 import com.lifehub.starter.membership.WorkspaceAccess;
@@ -32,6 +33,7 @@ class CategoryServiceImpl implements CategoryService {
     private final CategoryRepository categories;
     private final TransactionRepository transactions;
     private final BudgetRepository budgets;
+    private final RecurringTransactionRepository recurring;
     private final Clock clock;
 
     /** Checks membership, then reads one page. */
@@ -77,8 +79,10 @@ class CategoryServiceImpl implements CategoryService {
     public void deleteCategory(UUID workspaceId, UUID categoryId) {
         access.require(workspaceId, WorkspaceRole.ADMIN);
         Category category = load(workspaceId, categoryId);
-        if (transactions.existsByCategoryId(categoryId) || budgets.existsByCategoryId(categoryId)) {
-            throw ApiException.conflict("This category is used by transactions or a budget. Rename it instead.");
+        if (transactions.existsByCategoryId(categoryId) || budgets.existsByCategoryId(categoryId)
+                || recurring.existsByCategoryId(categoryId)) {
+            throw ApiException.conflict(
+                    "This category is used by transactions, a budget or a recurring transaction. Rename it instead.");
         }
         categories.delete(category);
     }

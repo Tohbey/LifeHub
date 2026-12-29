@@ -29,7 +29,12 @@ public final class PlannerEvents {
     public static final EventType CALENDAR_EVENT_REMINDER_DUE =
             new EventType(CALENDAR_TOPIC, "calendar.event.reminder.due", 1);
 
-    public record TaskCreated(UUID taskId, String title, UUID assigneeUserId, Instant dueAt) {
+    /**
+     * {@code recurrence} is null for a one-off task. {@code previousTaskId} is the occurrence whose completion
+     * created this one, or null for a task someone created.
+     */
+    public record TaskCreated(UUID taskId, String title, UUID assigneeUserId, Instant dueAt, RecurrenceDTO recurrence,
+            UUID previousTaskId) {
     }
 
     public record TaskAssigned(UUID taskId, String title, UUID assigneeUserId, UUID previousAssigneeUserId,

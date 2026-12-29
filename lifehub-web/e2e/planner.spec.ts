@@ -7,6 +7,8 @@ test.beforeEach(async ({ page }) => {
 
 test('creates a task for another member and completes it', async ({ page, backend }) => {
   await page.goto('/tasks');
+  await expect(page.getByText('Nothing open.')).toBeVisible();
+  await page.getByRole('button', { name: 'New task' }).click();
 
   await page.getByLabel('Title').fill('Take the bins out');
   await page.getByLabel('Assign to').selectOption({ label: 'Bob' });
@@ -20,7 +22,7 @@ test('creates a task for another member and completes it', async ({ page, backen
 });
 
 test('a task cannot be due in the past', async ({ page, backend }) => {
-  await page.goto('/tasks');
+  await page.goto('/tasks?new=1');
 
   const due = page.getByLabel('Due');
   const min = await due.getAttribute('min');
@@ -36,6 +38,7 @@ test('a task cannot be due in the past', async ({ page, backend }) => {
 test('adds an event with attendees and a reminder', async ({ page, backend }) => {
   backend.on('POST', /\/events$/, (r) => ({ status: 201, body: { id: 'ev-1', status: 'ACTIVE', createdByUserId: backend.me.id, ...r.body } }));
   await page.goto('/calendar');
+  await page.getByRole('button', { name: 'New event' }).click();
 
   await page.getByLabel('Title').fill("Parents' evening");
   await page.getByLabel('Bob').check();
@@ -63,7 +66,7 @@ test('the creator deletes a task', async ({ page, backend }) => {
 
 test('a repeating event sends its rule, and a start in the past is refused', async ({ page, backend }) => {
   backend.on('POST', /\/events$/, (r) => ({ status: 201, body: { id: 'ev-2', status: 'ACTIVE', createdByUserId: backend.me.id, ...r.body } }));
-  await page.goto('/calendar');
+  await page.goto('/calendar?new=1');
 
   await page.getByLabel('Title').fill('Football');
   await page.getByLabel('Repeat').selectOption('WEEKLY');

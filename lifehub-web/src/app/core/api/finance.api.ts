@@ -4,6 +4,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { params } from './http-params';
 import { Page } from './models';
+import { Frequency } from './planner.api';
 
 export type EntryType = 'INCOME' | 'EXPENSE';
 export interface Category { id: string; type: EntryType; name: string; }
@@ -11,6 +12,8 @@ export interface Split { userId: string; amount: number; }
 export interface Transaction {
   id: string; type: EntryType; description: string; amount: number; currency: string; categoryId: string | null;
   payerUserId: string; occurredAt: string; createdByUserId: string; splits: Split[];
+  /** The recurring rule that recorded it, or null for one entered by hand. */
+  recurringTransactionId?: string | null;
 }
 export interface CreateTransaction {
   type: EntryType; description: string; amount: number; currency: string; categoryId?: string | null;
@@ -25,6 +28,57 @@ export interface FinanceSummary {
     currency: string; income: number; expense: number; net: number;
     expenseByCategory: { categoryId: string | null; name: string; amount: number }[];
   }[];
+}
+
+export interface SavingsGoal {
+  id: string; name: string; targetAmount: number; savedAmount: number; remaining: number; currency: string;
+  targetDate: string | null; percent: number; monthlyNeeded: number | null; reachedAt: string | null;
+  createdByUserId: string; createdAt: string;
+}
+export interface SavingsContribution { id: string; userId: string; amount: number; note: string | null; createdAt: string; }
+
+export interface RecurringTransaction {
+  id: string; type: EntryType; description: string; amount: number; currency: string; categoryId: string | null;
+  payerUserId: string; subscription: boolean; frequency: Frequency; interval: number; startsOn: string;
+  until: string | null; nextRunOn: string | null; reminderDaysBefore: number | null; paused: boolean;
+  monthlyCost: number; lastTransactionId: string | null; createdByUserId: string; createdAt: string;
+}
+export interface CreateRecurring {
+  type: EntryType; description: string; amount: number; currency: string; categoryId?: string | null;
+  payerUserId?: string | null; subscription?: boolean; frequency: Frequency; interval: number; startsOn: string;
+  until?: string | null; reminderDaysBefore?: number | null;
+}
+export interface UpdateRecurring {
+  description?: string; amount?: number; categoryId?: string; clearCategory?: boolean; payerUserId?: string;
+  subscription?: boolean; until?: string; clearUntil?: boolean; reminderDaysBefore?: number; clearReminder?: boolean;
+  paused?: boolean;
+}
+export interface SubscriptionSummary {
+  totals: { currency: string; count: number; monthlyCost: number; yearlyCost: number }[];
+  days: number;
+  upcoming: { recurringTransactionId: string; description: string; amount: number; currency: string; renewsOn: string }[];
+}
+
+export interface MonthlyTrend {
+  from: string; to: string;
+  currencies: {
+    currency: string; totalIncome: number; totalExpense: number; averageIncome: number; averageExpense: number;
+    months: { month: string; income: number; expense: number; net: number }[];
+  }[];
+}
+export interface CategoryReport {
+  from: string; to: string; previousFrom: string; previousTo: string;
+  currencies: {
+    currency: string; total: number; previousTotal: number;
+    categories: {
+      categoryId: string | null; name: string; amount: number; previousAmount: number; change: number;
+      changePercent: number | null; sharePercent: number;
+    }[];
+  }[];
+}
+export interface MemberReport {
+  from: string; to: string;
+  currencies: { currency: string; members: { userId: string; paid: number; share: number; balance: number; income: number }[] }[];
 }
 
 /** finance: transactions, categories, budgets and summaries of one workspace. */
@@ -105,5 +159,82 @@ export class FinanceApi {
   /** GET /workspaces/{id}/finance/summary, this month when no range is given. */
   summary(ws: string, from?: string, to?: string): Promise<FinanceSummary> {
     return firstValueFrom(this.http.get<FinanceSummary>(`/api/v1/workspaces/${ws}/finance/summary`, { params: params({ from, to }) }));
+  }
+
+  /** GET /workspaces/{id}/savings-goals. */
+  savingsGoals(ws: string): Promise<Page<SavingsGoal>> {
+    return firstValueFrom(this.http.get<Page<SavingsGoal>>(`/api/v1/workspaces/${ws}/savings-goals`, { params: params({ size: 100 }) }));
+  }
+
+  /** POST /workspaces/{id}/savings-goals. */
+  createSavingsGoal(ws: string, body: { name: string; targetAmount: number; currency: string; targetDate?: string | null }): Promise<SavingsGoal> {
+    return firstValueFrom(this.http.post<SavingsGoal>(`/api/v1/workspaces/${ws}/savings-goals`, body));
+  }
+
+  /** PATCH /workspaces/{id}/savings-goals/{goalId}: the creator, an owner or an admin. */
+  updateSavingsGoal(ws: string, id: string,
+      body: { name?: string; targetAmount?: number; targetDate?: string; clearTargetDate?: boolean }): Promise<SavingsGoal> {
+    return firstValueFrom(this.http.patch<SavingsGoal>(`/api/v1/workspaces/${ws}/savings-goals/${id}`, body));
+  }
+
+  /** DELETE /workspaces/{id}/savings-goals/{goalId}. */
+  deleteSavingsGoal(ws: string, id: string): Promise<unknown> {
+    return firstValueFrom(this.http.delete(`/api/v1/workspaces/${ws}/savings-goals/${id}`));
+  }
+
+  /** GET /workspaces/{id}/savings-goals/{goalId}/contributions, newest first. */
+  contributions(ws: string, id: string): Promise<Page<SavingsContribution>> {
+    return firstValueFrom(this.http.get<Page<SavingsContribution>>(`/api/v1/workspaces/${ws}/savings-goals/${id}/contributions`,
+      { params: params({ size: 50 }) }));
+  }
+
+  /** POST /workspaces/{id}/savings-goals/{goalId}/contributions: a negative amount withdraws. Returns the goal. */
+  contribute(ws: string, id: string, body: { amount: number; note?: string }): Promise<SavingsGoal> {
+    return firstValueFrom(this.http.post<SavingsGoal>(`/api/v1/workspaces/${ws}/savings-goals/${id}/contributions`, body));
+  }
+
+  /** GET /workspaces/{id}/finance/recurring-transactions; subscription narrows to subscriptions (true) or the rest. */
+  recurring(ws: string, subscription?: boolean): Promise<Page<RecurringTransaction>> {
+    return firstValueFrom(this.http.get<Page<RecurringTransaction>>(`/api/v1/workspaces/${ws}/finance/recurring-transactions`,
+      { params: params({ subscription, size: 100 }) }));
+  }
+
+  /** POST /workspaces/{id}/finance/recurring-transactions. */
+  createRecurring(ws: string, body: CreateRecurring): Promise<RecurringTransaction> {
+    return firstValueFrom(this.http.post<RecurringTransaction>(`/api/v1/workspaces/${ws}/finance/recurring-transactions`, body));
+  }
+
+  /** PATCH /workspaces/{id}/finance/recurring-transactions/{ruleId}. */
+  updateRecurring(ws: string, id: string, body: UpdateRecurring): Promise<RecurringTransaction> {
+    return firstValueFrom(this.http.patch<RecurringTransaction>(`/api/v1/workspaces/${ws}/finance/recurring-transactions/${id}`, body));
+  }
+
+  /** DELETE /workspaces/{id}/finance/recurring-transactions/{ruleId}; recorded transactions stay. */
+  deleteRecurring(ws: string, id: string): Promise<unknown> {
+    return firstValueFrom(this.http.delete(`/api/v1/workspaces/${ws}/finance/recurring-transactions/${id}`));
+  }
+
+  /** GET /workspaces/{id}/finance/subscriptions/summary. */
+  subscriptionSummary(ws: string, days = 30): Promise<SubscriptionSummary> {
+    return firstValueFrom(this.http.get<SubscriptionSummary>(`/api/v1/workspaces/${ws}/finance/subscriptions/summary`,
+      { params: params({ days }) }));
+  }
+
+  /** GET /workspaces/{id}/finance/reports/monthly; months are YYYY-MM, the last twelve when empty. */
+  monthlyReport(ws: string, from?: string, to?: string): Promise<MonthlyTrend> {
+    return firstValueFrom(this.http.get<MonthlyTrend>(`/api/v1/workspaces/${ws}/finance/reports/monthly`,
+      { params: params({ from: from || undefined, to: to || undefined }) }));
+  }
+
+  /** GET /workspaces/{id}/finance/reports/categories; this month when empty. */
+  categoryReport(ws: string, from?: string, to?: string): Promise<CategoryReport> {
+    return firstValueFrom(this.http.get<CategoryReport>(`/api/v1/workspaces/${ws}/finance/reports/categories`,
+      { params: params({ from: from || undefined, to: to || undefined }) }));
+  }
+
+  /** GET /workspaces/{id}/finance/reports/members; this month when empty. */
+  memberReport(ws: string, from?: string, to?: string): Promise<MemberReport> {
+    return firstValueFrom(this.http.get<MemberReport>(`/api/v1/workspaces/${ws}/finance/reports/members`,
+      { params: params({ from: from || undefined, to: to || undefined }) }));
   }
 }

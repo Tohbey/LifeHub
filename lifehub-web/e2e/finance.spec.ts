@@ -7,6 +7,7 @@ test.beforeEach(async ({ page }) => {
 
 test('records a shared expense split equally, with the exact body the API expects', async ({ page, backend }) => {
   await page.goto('/finance');
+  await page.getByRole('button', { name: 'New transaction' }).click();
 
   await page.getByLabel('Description').fill('Electricity');
   await page.getByLabel('Amount').fill('120.01');
@@ -32,7 +33,7 @@ test('the currency is a dropdown from lifehub-app, defaulting to the household c
   backend.on('GET', /^\/api\/v1\/households\/[^/]+$/, (_r, m) => ({
     body: { id: HOME.id, name: HOME.name, defaultCurrency: 'NGN', timezone: 'Africa/Lagos', createdAt: '2026-11-01T09:00:00Z', yourRole: 'OWNER' },
   }));
-  await page.goto('/finance');
+  await page.goto('/finance?new=1');
 
   const currency = page.getByLabel('Currency');
   await expect(currency).toHaveValue('NGN');
@@ -50,7 +51,7 @@ test('shows the API validation errors field by field', async ({ page, backend })
   backend.on('POST', /\/transactions$/, () => ({
     status: 400, body: problem(400, 'Bad Request', 'Some fields are invalid.', { amount: 'must be greater than 0' }),
   }));
-  await page.goto('/finance');
+  await page.goto('/finance?new=1');
 
   await page.getByLabel('Description').fill('Refund');
   await page.getByLabel('Amount').fill('5');

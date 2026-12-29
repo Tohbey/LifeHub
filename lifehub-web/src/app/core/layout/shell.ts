@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 
 import { describeError } from '../api/errors';
@@ -28,7 +28,7 @@ interface NavItem { path: string; label: string; icon: string; exact?: boolean; 
               <a [routerLink]="item.path" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: !!item.exact }">
                 <lh-icon [name]="item.icon" />
                 <span>{{ item.label }}</span>
-                @if (item.path === '/notifications' && stream.unread() > 0) { <span class="nav-count">{{ stream.unread() }}</span> }
+                @if (item.path === '/notifications' && stream.unread() > 0) { <span class="nav-count">{{ stream.unread() > 99 ? '99+' : stream.unread() }}</span> }
               </a>
             }
           }
@@ -45,10 +45,10 @@ interface NavItem { path: string; label: string; icon: string; exact?: boolean; 
     </aside>
 
     <header class="topbar">
-      <a routerLink="/" class="brand mobile-only"><span class="brand-mark"><lh-icon name="home" [size]="16" /></span></a>
       @if (ws.workspaces().length) {
         <label class="switcher">
-          <lh-avatar class="switcher-avatar" [name]="ws.current()?.type === 'PERSONAL' ? displayName() : ws.current()?.name" [size]="28" />
+          <!-- Only a household gets a badge here: in the personal workspace it would just repeat the user's own avatar. -->
+          @if (ws.current()?.type !== 'PERSONAL') { <lh-avatar class="switcher-avatar" [name]="ws.current()?.name" [size]="28" /> }
           <span class="sr-only">Workspace</span>
           <!-- [selected] on each option, not [value] on the select: a newly created or joined workspace's option
                does not exist yet when the value would be set, and the browser would fall back to the first. -->
@@ -63,22 +63,39 @@ interface NavItem { path: string; label: string; icon: string; exact?: boolean; 
       <details class="quick-add" #quickAdd>
         <summary class="button"><lh-icon name="plus" [size]="18" /> <span class="add-label">Add</span></summary>
         <nav class="quick-add-menu" aria-label="Add" (click)="quickAdd.open = false">
-          <a routerLink="/finance"><lh-icon name="wallet" [size]="18" /> Expense or income</a>
-          <a routerLink="/tasks"><lh-icon name="tasks" [size]="18" /> Task</a>
-          <a routerLink="/calendar"><lh-icon name="calendar" [size]="18" /> Event</a>
+          <a routerLink="/finance" [queryParams]="{ new: 1 }"><lh-icon name="wallet" [size]="18" /> Expense or income</a>
+          <a routerLink="/tasks" [queryParams]="{ new: 1 }"><lh-icon name="tasks" [size]="18" /> Task</a>
+          <a routerLink="/calendar" [queryParams]="{ new: 1 }"><lh-icon name="calendar" [size]="18" /> Event</a>
           <a routerLink="/shopping"><lh-icon name="cart" [size]="18" /> Shopping item</a>
-          <a routerLink="/meals"><lh-icon name="meal" [size]="18" /> Meal or recipe</a>
+          <a routerLink="/meals" [queryParams]="{ new: 1 }"><lh-icon name="meal" [size]="18" /> Meal or recipe</a>
           <a routerLink="/notes"><lh-icon name="note" [size]="18" /> Note or link</a>
         </nav>
       </details>
-      <span class="live" [class.on]="stream.connected()" [title]="stream.connected() ? 'Live updates are on' : 'Live updates are reconnecting'">
-        <span class="live-dot"></span><span class="live-text">{{ stream.connected() ? 'Live' : 'Offline' }}</span>
-      </span>
+      <!-- Silent while live updates work; speaks up only when they have dropped. -->
+      @if (stream.reconnecting()) {
+        <span class="live" role="status" title="New notifications will appear when the connection is back">
+          <span class="live-dot"></span><span class="live-text">Reconnecting…</span>
+        </span>
+      }
       <a routerLink="/notifications" class="bell" [attr.aria-label]="stream.unread() + ' unread notifications'">
         <lh-icon name="bell" />
         @if (stream.unread() > 0) { <span class="badge">{{ stream.unread() > 99 ? '99+' : stream.unread() }}</span> }
       </a>
-      <a routerLink="/profile" class="topbar-avatar" aria-label="Profile"><lh-avatar [name]="displayName()" [size]="32" /></a>
+      <!-- Phones only: the sidebar's other pages, the profile and signing out (the bottom bar has room for five). -->
+      <details class="account mobile-only" #account>
+        <summary aria-label="Account and more pages"><lh-avatar [name]="displayName()" [size]="32" /></summary>
+        <div class="account-menu">
+          <div class="account-who"><strong>{{ displayName() }}</strong><span>{{ ws.me()?.email || auth.claims()?.email || 'No email set' }}</span></div>
+          <nav aria-label="More" (click)="account.open = false">
+            @for (item of moreNav; track item.path) {
+              @if (!item.adminOnly || ws.isAdmin()) {
+                <a [routerLink]="item.path" routerLinkActive="active"><lh-icon [name]="item.icon" [size]="18" /> {{ item.label }}</a>
+              }
+            }
+          </nav>
+          <button class="account-signout" (click)="signOut()"><lh-icon name="logout" [size]="18" /> Sign out</button>
+        </div>
+      </details>
     </header>
 
     <main class="content">
@@ -136,8 +153,24 @@ export class Shell implements OnInit, OnDestroy {
       ],
     },
   ];
-  /** The phone's bottom bar has room for five: the everyday pages except Meals (reached from the Add menu). */
+  /** The phone's bottom bar has room for five: the everyday pages except Meals. */
   protected readonly mobileNav = this.groups[0].items.slice(0, 5);
+  /** Everything else, in the phone's account menu; Notifications is left out because the bell is beside it. */
+  protected readonly moreNav = this.groups.flatMap((g) => g.items)
+    .filter((item) => !this.mobileNav.includes(item) && item.path !== '/notifications');
+
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  /** Closes the top bar's menus (Add, account) on a click outside them or on Escape. */
+  @HostListener('document:click', ['$event'])
+  @HostListener('document:keydown.escape', ['$event'])
+  protected closeMenus(event: Event): void {
+    this.host.nativeElement.querySelectorAll<HTMLDetailsElement>('.topbar details[open]').forEach((menu) => {
+      if (event.type === 'keydown' || !menu.contains(event.target as Node)) {
+        menu.open = false;
+      }
+    });
+  }
 
   /** The name shown for the signed-in user. */
   protected readonly displayName = computed(() => this.ws.me()?.displayName || this.auth.claims()?.name || 'You');

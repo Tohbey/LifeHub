@@ -29,6 +29,7 @@ import com.lifehub.planner.model.event.PlannerEvents;
 import com.lifehub.planner.repository.AttendeeRepository;
 import com.lifehub.planner.repository.CalendarEventRepository;
 import com.lifehub.starter.events.DomainEventPublisher;
+import com.lifehub.starter.recurrence.RecurrenceCalculator;
 import com.lifehub.starter.id.Ids;
 import com.lifehub.starter.membership.Membership;
 import com.lifehub.starter.membership.WorkspaceAccess;

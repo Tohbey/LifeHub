@@ -12,6 +12,7 @@ test.beforeEach(async ({ page }) => {
 test('a recipe is added with its ingredients, then planned for dinner', async ({ page, backend }) => {
   await page.goto('/meals');
   await page.getByRole('tab', { name: 'Recipes' }).click();
+  await page.getByRole('button', { name: 'New recipe' }).click();
 
   await page.getByLabel('Name').fill('Jollof rice');
   await page.getByLabel('Serves').fill('4');
@@ -27,6 +28,7 @@ test('a recipe is added with its ingredients, then planned for dinner', async ({
   await expect(page.getByText('500 g Rice, Tomatoes')).toBeVisible();
 
   await page.getByRole('tab', { name: 'Week plan' }).click();
+  await page.getByRole('button', { name: 'Plan a meal' }).click();
   await page.getByLabel('Day').selectOption({ label: 'Fri 20 Nov' });
   await page.getByLabel('Recipe').selectOption({ label: 'Jollof rice' });
   await page.getByRole('button', { name: 'Add to plan' }).click();
@@ -40,8 +42,12 @@ test('a recipe is added with its ingredients, then planned for dinner', async ({
 
 test('a free-text meal can be planned and removed, and weeks can be paged', async ({ page, backend }) => {
   await page.goto('/meals');
+  await page.getByRole('button', { name: 'Plan a meal' }).click();
 
   await page.getByLabel('Meal').selectOption('BREAKFAST');
+  await page.getByRole('button', { name: 'Add to plan' }).click();
+  await expect(page.getByText('Say what you are eating, or pick a recipe.')).toBeVisible();
+  expect(backend.calls('POST', /\/meals$/)).toHaveLength(0);
   await page.getByLabel('What are you eating?').fill('Pancakes');
   await page.getByRole('button', { name: 'Add to plan' }).click();
   await page.getByRole('button', { name: /Remove Pancakes on/ }).click();

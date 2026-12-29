@@ -17,6 +17,7 @@ public final class TransactionMapper {
     public static TransactionDTO toDto(Transaction t, List<TransactionSplit> splits) {
         return new TransactionDTO(t.getId(), t.getType(), t.getDescription(), t.getAmount(), t.getCurrency(),
                 t.getCategoryId(), t.getPayerUserId(), t.getOccurredAt(), t.getCreatedByUserId(),
-                splits.stream().map(s -> new SplitDTO(s.getUserId(), s.getAmount())).toList());
+                splits.stream().map(s -> new SplitDTO(s.getUserId(), s.getAmount())).toList(),
+                t.getRecurringTransactionId());
     }
 }

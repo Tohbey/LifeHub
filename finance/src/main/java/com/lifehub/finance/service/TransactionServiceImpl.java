@@ -95,7 +95,7 @@ class TransactionServiceImpl implements TransactionService {
         events.publish(FinanceEvents.TRANSACTION_CREATED, workspaceId, caller.userId(),
                 new FinanceEvents.TransactionCreated(transaction.getId(), transaction.getType().name(),
                         transaction.getDescription(), Money.format(transaction.getAmount()), transaction.getCurrency(),
-                        transaction.getCategoryId(), payer, transaction.getOccurredAt(), eventSplits(saved)));
+                        transaction.getCategoryId(), payer, transaction.getOccurredAt(), eventSplits(saved), null));
         budgetMonitor.check(transaction, caller.userId());
         return TransactionMapper.toDto(transaction, saved);
     }

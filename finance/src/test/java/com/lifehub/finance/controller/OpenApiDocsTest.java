@@ -28,6 +28,9 @@ import com.lifehub.finance.service.CategoryService;
 import com.lifehub.finance.service.BudgetService;
 import com.lifehub.finance.service.FinanceExportService;
 import com.lifehub.finance.service.FinanceSummaryService;
+import com.lifehub.finance.service.FinanceReportService;
+import com.lifehub.finance.service.RecurringTransactionService;
+import com.lifehub.finance.service.SavingsGoalService;
 
 import com.lifehub.starter.security.LifehubSecurityAutoConfiguration;
 import com.lifehub.starter.web.OpenApiAutoConfiguration;
@@ -69,6 +72,15 @@ class OpenApiDocsTest {
     @MockitoBean
     FinanceExportService exportService;
 
+    @MockitoBean
+    SavingsGoalService savingsGoalService;
+
+    @MockitoBean
+    RecurringTransactionService recurringService;
+
+    @MockitoBean
+    FinanceReportService reportService;
+
 
     @Test
     void publicDocsDescribeEveryEndpoint() throws Exception {
@@ -86,6 +98,12 @@ class OpenApiDocsTest {
         assertThat(docs).contains("\"name\":\"Categories\"");
         assertThat(docs).contains("\"name\":\"Budgets\"");
         assertThat(docs).contains("\"name\":\"Finance summary\"");
+        assertThat(docs).contains("\"/api/v1/workspaces/{workspaceId}/savings-goals/{goalId}/contributions\"");
+        assertThat(docs).contains("\"/api/v1/workspaces/{workspaceId}/finance/recurring-transactions\"");
+        assertThat(docs).contains("\"/api/v1/workspaces/{workspaceId}/finance/subscriptions/summary\"");
+        assertThat(docs).contains("\"/api/v1/workspaces/{workspaceId}/finance/reports/monthly\"");
+        assertThat(docs).contains("\"name\":\"Savings goals\"", "\"name\":\"Recurring transactions\"",
+                "\"name\":\"Finance reports\"");
         assertThat(docs).contains("\"summary\":\"Record income or an expense\"", "\"401\"", "#/components/schemas/ProblemDetail");
         assertThat(docs).doesNotContain("\"/internal/v1");
     }
