@@ -5,10 +5,14 @@ import {
   Budget, Category, CreateTransaction, EntryType, FinanceApi, FinanceSummary, Split, Transaction,
 } from '../../core/api/finance.api';
 import { Page } from '../../core/api/models';
+import { Frequency } from '../../core/api/planner.api';
 import { ReferenceDataStore } from '../../core/api/reference.api';
 import { WorkspaceService } from '../../core/workspace/workspace.service';
-import { dateTime, money, toInstant, toLocalInput } from '../../shared/format';
+import { CreateForm } from '../../shared/create-form';
+import { dateTime, localDay, money, shortDate, toInstant, toLocalInput } from '../../shared/format';
+import { Icon } from '../../shared/icon';
 import { ToastService } from '../../shared/toast.service';
+import { FinanceNav } from './finance-nav';
 
 type Tab = 'transactions' | 'categories' | 'budgets' | 'summary';
 
@@ -18,19 +22,29 @@ interface SplitRow { userId: string; included: boolean; amount: number | null; }
 /** finance for the current workspace: transactions (with splits), categories, budgets and the summary. */
 @Component({
   selector: 'lh-finance',
-  imports: [FormsModule],
+  imports: [FormsModule, FinanceNav, Icon],
   template: `
-    <header class="page-head"><div class="grow"><h1>Finance</h1><p class="subtitle">Income, spending and shared expenses for this workspace.</p></div></header>
-    <div class="tabs" role="tablist">
+    <header class="page-head">
+      <div class="grow"><h1>Finance</h1><p class="subtitle">Income, spending and shared expenses for this workspace.</p></div>
+      @if (!creator.isOpen()) {
+        <button class="button" (click)="newTransaction()"><lh-icon name="plus" [size]="18" /> New transaction</button>
+      }
+    </header>
+    <lh-finance-nav />
+    <div class="segmented" role="tablist" aria-label="Money in and out">
       @for (t of tabs; track t) {
-        <button role="tab" [class.active]="tab() === t" (click)="open(t)">{{ t.charAt(0).toUpperCase() + t.slice(1) }}</button>
+        <button role="tab" [class.active]="tab() === t" [attr.aria-selected]="tab() === t" (click)="open(t)">{{ t.charAt(0).toUpperCase() + t.slice(1) }}</button>
       }
     </div>
 
     @switch (tab()) {
       @case ('transactions') {
-        <section class="card">
-          <h2>{{ editingId ? 'Edit transaction' : 'Record a transaction' }}</h2>
+        @if (creator.isOpen()) {
+        <section class="card" data-create-form>
+          <div class="card-head">
+            <h2 class="grow">{{ editingId ? 'Edit transaction' : 'Record a transaction' }}</h2>
+            <button type="button" class="icon-button" (click)="closeForm()" aria-label="Close the transaction form"><lh-icon name="close" [size]="18" /></button>
+          </div>
           <form class="form" (ngSubmit)="saveTransaction()">
             <div class="row">
               <label>Type
@@ -58,9 +72,39 @@ interface SplitRow { userId: string; included: boolean; amount: number | null; }
                   @for (m of ws.members(); track m.userId) { <option [ngValue]="m.userId">{{ ws.name(m.userId) }}</option> }
                 </select>
               </label>
-              <label>When <input name="occurredAt" type="datetime-local" required [(ngModel)]="form.occurredAt" /></label>
+              <label>{{ repeat.frequency ? 'First on' : 'When' }} <input name="occurredAt" type="datetime-local" required [(ngModel)]="form.occurredAt" /></label>
             </div>
-            @if (form.type === 'EXPENSE' && ws.members().length > 1) {
+            @if (!editingId) {
+              <div class="row">
+                <label>Repeat
+                  <select name="repeat" [(ngModel)]="repeat.frequency" (ngModelChange)="$event && (shared = false)">
+                    <option [ngValue]="null">Does not repeat</option>
+                    <option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option>
+                    <option value="YEARLY">Yearly</option><option value="DAILY">Daily</option>
+                  </select>
+                </label>
+                @if (repeat.frequency) {
+                  <label>Every <input name="repeatInterval" type="number" min="1" max="99" class="short" [(ngModel)]="repeat.interval" /></label>
+                  <label>Until (optional) <input name="repeatUntil" type="date" [min]="form.occurredAt.slice(0, 10)" [(ngModel)]="repeat.until" /></label>
+                  @if (form.type === 'EXPENSE') {
+                    <label class="checkbox"><input type="checkbox" name="repeatSubscription" [(ngModel)]="repeat.subscription" /> Subscription</label>
+                    @if (repeat.subscription) {
+                      <label>Remind
+                        <select name="repeatReminder" [(ngModel)]="repeat.reminderDaysBefore">
+                          <option [ngValue]="null">No reminder</option>
+                          <option [ngValue]="1">1 day before</option><option [ngValue]="3">3 days before</option>
+                          <option [ngValue]="7">1 week before</option>
+                        </select>
+                      </label>
+                    }
+                  }
+                }
+              </div>
+              @if (repeat.frequency) {
+                <p class="hint">Recorded automatically on each date from the first one, today or later. Manage it under Recurring and subscriptions.</p>
+              }
+            }
+            @if (form.type === 'EXPENSE' && ws.members().length > 1 && !repeat.frequency) {
               <div class="toggle-row">
                 <label class="checkbox"><input type="checkbox" name="shared" [(ngModel)]="shared" (ngModelChange)="splitEqually(true)" /> Shared expense</label>
                 <span class="hint">Split it between household members.</span>
@@ -80,11 +124,12 @@ interface SplitRow { userId: string; included: boolean; amount: number | null; }
               }
             }
             <div class="row">
-              <button class="button" [disabled]="busy()">{{ editingId ? 'Save changes' : 'Record' }}</button>
-              @if (editingId) { <button type="button" class="button ghost" (click)="resetForm()">Cancel</button> }
+              <button class="button" [disabled]="busy()">{{ editingId ? 'Save changes' : repeat.frequency ? 'Set up' : 'Record' }}</button>
+              @if (editingId) { <button type="button" class="button ghost" (click)="closeForm()">Cancel</button> }
             </div>
           </form>
         </section>
+        }
 
         <section class="card">
           <div class="row">
@@ -98,28 +143,34 @@ interface SplitRow { userId: string; included: boolean; amount: number | null; }
               @for (c of categories(); track c.id) { <option [value]="c.id">{{ c.name }}</option> }
             </select>
           </div>
-          <table class="table">
+          @if (transactions()?.items?.length) {
+          <table class="table tx-table">
             <thead><tr><th>When</th><th>Description</th><th>Category</th><th>Paid by</th><th class="num">Amount</th><th></th></tr></thead>
             <tbody>
               @for (t of transactions()?.items ?? []; track t.id) {
                 <tr>
-                  <td>{{ dateTime(t.occurredAt) }}</td>
-                  <td>{{ t.description }}
+                  <td class="tx-when">{{ dateTime(t.occurredAt) }}</td>
+                  <td class="tx-desc">{{ t.description }}
+                    @if (t.recurringTransactionId) { <span class="tag">Recurring</span> }
                     @if (t.splits.length) {
                       <div class="muted small">Split: @for (s of t.splits; track s.userId) { {{ ws.name(s.userId) }} {{ money(s.amount, t.currency) }}{{ $last ? '' : ', ' }} }</div>
                     }
                   </td>
-                  <td>{{ categoryName(t.categoryId) }}</td>
-                  <td>{{ ws.name(t.payerUserId) }}</td>
-                  <td class="num" [class.positive]="t.type === 'INCOME'">{{ t.type === 'INCOME' ? '+' : '−' }}{{ money(t.amount, t.currency) }}</td>
+                  <td class="tx-cat" [class.none]="!t.categoryId">{{ categoryName(t.categoryId) }}</td>
+                  <td class="tx-payer">{{ ws.name(t.payerUserId) }}</td>
+                  <td class="num tx-amount" [class.positive]="t.type === 'INCOME'">{{ t.type === 'INCOME' ? '+' : '−' }}{{ money(t.amount, t.currency) }}</td>
                   <td class="actions">
                     <button class="button ghost" (click)="edit(t)">Edit</button>
                     <button class="button ghost danger" (click)="remove(t)">Delete</button>
                   </td>
                 </tr>
-              } @empty { <tr><td colspan="6" class="muted">No transactions.</td></tr> }
+              }
             </tbody>
           </table>
+          } @else if (transactions()) {
+            <p class="empty-line">{{ filterType || filterCategory ? 'No transactions match these filters.' : 'No transactions yet.' }}
+              @if (!creator.isOpen()) { <button class="link-button" (click)="newTransaction()">Record one</button> }</p>
+          }
           @if ((transactions()?.totalPages ?? 0) > 1) {
             <div class="pager">
               <button class="button ghost" [disabled]="page === 0" (click)="loadTransactions(page - 1)">Previous</button>
@@ -246,6 +297,7 @@ export class Finance implements OnInit {
   private readonly toasts = inject(ToastService);
 
   protected readonly tabs: Tab[] = ['transactions', 'categories', 'budgets', 'summary'];
+  protected readonly creator = new CreateForm();
   protected readonly tab = signal<Tab>('transactions');
   protected readonly transactions = signal<Page<Transaction> | null>(null);
   protected readonly categories = signal<Category[]>([]);
@@ -257,6 +309,7 @@ export class Finance implements OnInit {
 
   protected form = this.emptyForm();
   protected editingId: string | null = null;
+  protected repeat = this.emptyRepeat();
   protected shared = false;
   protected splitRows: SplitRow[] = [];
   protected filterType: EntryType | '' = '';
@@ -301,8 +354,12 @@ export class Finance implements OnInit {
       await this.api.transactions(this.id, { type: this.filterType, categoryId: this.filterCategory, page })));
   }
 
-  /** POST or PATCH /transactions from the form. */
+  /** POST or PATCH /transactions from the form, or POST /recurring-transactions when it repeats. */
   protected async saveTransaction(): Promise<void> {
+    if (!this.editingId && this.repeat.frequency) {
+      await this.saveRecurring();
+      return;
+    }
     const splits: Split[] = this.shared
       ? this.splitRows.filter((r) => r.included).map((r) => ({ userId: r.userId, amount: Number(r.amount ?? 0) }))
       : [];
@@ -319,13 +376,35 @@ export class Finance implements OnInit {
         await this.api.createTransaction(this.id, body);
         this.toasts.success(splits.length ? 'Shared expense recorded; the others are notified.' : 'Transaction recorded.');
       }
-      this.resetForm();
+      if (this.editingId) {
+        this.closeForm();
+      } else {
+        this.resetForm();
+      }
       await this.loadTransactions(this.page);
+    });
+  }
+
+  /** POST /finance/recurring-transactions: the form's date is the first occurrence (no splits on a rule). */
+  private async saveRecurring(): Promise<void> {
+    const subscription = this.form.type === 'EXPENSE' && this.repeat.subscription;
+    await this.run(async () => {
+      const rule = await this.api.createRecurring(this.id, {
+        type: this.form.type, description: this.form.description, amount: Number(this.form.amount),
+        currency: this.form.currency.toUpperCase(), categoryId: this.form.categoryId, payerUserId: this.form.payerUserId,
+        subscription, frequency: this.repeat.frequency!, interval: Number(this.repeat.interval) || 1,
+        startsOn: localDay(this.form.occurredAt), until: this.repeat.until || null,
+        reminderDaysBefore: subscription ? this.repeat.reminderDaysBefore : null,
+      });
+      this.toasts.success(`${subscription ? 'Subscription' : 'Recurring ' + this.form.type.toLowerCase()} set up. `
+        + `The first one is recorded on ${shortDate(rule.nextRunOn)}.`);
+      this.resetForm();
     });
   }
 
   /** Fills the form with a transaction to change it. */
   protected edit(t: Transaction): void {
+    this.creator.open();
     this.editingId = t.id;
     this.form = {
       type: t.type, description: t.description, amount: t.amount, currency: t.currency, categoryId: t.categoryId,
@@ -336,7 +415,21 @@ export class Finance implements OnInit {
       const split = t.splits.find((s) => s.userId === m.userId);
       return { userId: m.userId, included: !!split, amount: split?.amount ?? null };
     });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  /** Shows an empty form on the Transactions tab. */
+  protected newTransaction(): void {
+    if (this.tab() !== 'transactions') {
+      void this.open('transactions');
+    }
+    this.resetForm();
+    this.creator.open();
+  }
+
+  /** Clears and hides the form. */
+  protected closeForm(): void {
+    this.resetForm();
+    this.creator.close();
   }
 
   /** DELETE /transactions/{id}. */
@@ -356,6 +449,7 @@ export class Finance implements OnInit {
     this.form = this.emptyForm();
     this.editingId = null;
     this.shared = false;
+    this.repeat = this.emptyRepeat();
     this.splitRows = this.ws.members().map((m) => ({ userId: m.userId, included: true, amount: null }));
   }
 
@@ -501,6 +595,13 @@ export class Finance implements OnInit {
     return {
       type: 'EXPENSE' as EntryType, description: '', amount: null as number | null, currency: this.ws.defaultCurrency(),
       categoryId: null as string | null, payerUserId: this.ws.me()?.id ?? null, occurredAt: toLocalInput(new Date()),
+    };
+  }
+
+  /** A form that does not repeat yet. */
+  private emptyRepeat() {
+    return {
+      frequency: null as Frequency | null, interval: 1, until: '', subscription: false, reminderDaysBefore: null as number | null,
     };
   }
 

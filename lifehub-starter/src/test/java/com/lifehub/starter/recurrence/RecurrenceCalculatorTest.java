@@ -1,4 +1,4 @@
-package com.lifehub.planner.service;
+package com.lifehub.starter.recurrence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -9,9 +9,8 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import com.lifehub.planner.model.entity.Frequency;
-import com.lifehub.planner.service.RecurrenceCalculator.Occurrence;
-import com.lifehub.planner.service.RecurrenceCalculator.Rule;
+import com.lifehub.starter.recurrence.RecurrenceCalculator.Occurrence;
+import com.lifehub.starter.recurrence.RecurrenceCalculator.Rule;
 
 class RecurrenceCalculatorTest {
 
@@ -70,5 +69,25 @@ class RecurrenceCalculatorTest {
         assertThat(RecurrenceCalculator.nextStartAfter(start, weekly, LONDON, Instant.parse("2026-12-08T10:00:00Z")))
                 .contains(Instant.parse("2026-12-15T10:00:00Z"));
         assertThat(RecurrenceCalculator.nextStartAfter(start, weekly, LONDON, Instant.parse("2026-12-15T10:00:00Z"))).isEmpty();
+    }
+
+    @Test
+    void aMonthlyDateSeriesOnThe31stKeepsTheMonthEndAndStopsAtUntil() {
+        Rule monthly = new Rule(Frequency.MONTHLY, 1, LocalDate.of(2027, 3, 30));
+        LocalDate first = LocalDate.of(2027, 1, 31);
+
+        assertThat(RecurrenceCalculator.nextDateOnOrAfter(first, monthly, LocalDate.of(2027, 1, 31)))
+                .contains(LocalDate.of(2027, 1, 31));
+        assertThat(RecurrenceCalculator.nextDateOnOrAfter(first, monthly, LocalDate.of(2027, 2, 1)))
+                .contains(LocalDate.of(2027, 2, 28));
+        // 31 March is after the last day, so the series has ended.
+        assertThat(RecurrenceCalculator.nextDateOnOrAfter(first, monthly, LocalDate.of(2027, 3, 1))).isEmpty();
+    }
+
+    @Test
+    void aFortnightlyDateSeriesSkipsToTheNextStepAfterAGap() {
+        Rule fortnightly = new Rule(Frequency.WEEKLY, 2, null);
+        assertThat(RecurrenceCalculator.nextDateOnOrAfter(LocalDate.of(2026, 11, 2), fortnightly, LocalDate.of(2026, 11, 20)))
+                .contains(LocalDate.of(2026, 11, 30));
     }
 }

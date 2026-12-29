@@ -9,6 +9,9 @@ export type TaskStatus = 'OPEN' | 'DONE';
 export interface Task {
   id: string; title: string; description: string | null; assigneeUserId: string | null; dueAt: string | null;
   status: TaskStatus; completedAt: string | null; completedByUserId: string | null; createdByUserId: string; createdAt: string;
+  /** How the task repeats, or null. Completing a repeating task creates the next one. */
+  recurrence?: Recurrence | null;
+  nextTaskId?: string | null;
 }
 export type Frequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
 /** How an event repeats; {@code until} is the last day (YYYY-MM-DD) an occurrence may start, or null. */
@@ -20,7 +23,7 @@ export interface CalendarEvent {
 }
 export interface UpdateTask {
   title?: string; description?: string; assigneeUserId?: string; unassign?: boolean; dueAt?: string;
-  clearDueAt?: boolean; status?: TaskStatus;
+  clearDueAt?: boolean; status?: TaskStatus; recurrence?: Recurrence; stopRepeating?: boolean;
 }
 
 /** planner: tasks and calendar events of one workspace. */
@@ -35,7 +38,9 @@ export class PlannerApi {
   }
 
   /** POST /workspaces/{id}/tasks. */
-  createTask(ws: string, body: { title: string; description?: string; assigneeUserId?: string | null; dueAt?: string | null }): Promise<Task> {
+  createTask(ws: string, body: {
+    title: string; description?: string; assigneeUserId?: string | null; dueAt?: string | null; recurrence?: Recurrence | null;
+  }): Promise<Task> {
     return firstValueFrom(this.http.post<Task>(`/api/v1/workspaces/${ws}/tasks`, body));
   }
 

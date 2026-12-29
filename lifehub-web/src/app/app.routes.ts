@@ -14,6 +14,17 @@ export const routes: Routes = [
     children: [
       { path: '', loadComponent: () => import('./features/dashboard/dashboard').then((m) => m.Dashboard) },
       { path: 'finance', loadComponent: () => import('./features/finance/finance').then((m) => m.Finance) },
+      { path: 'finance/savings', loadComponent: () => import('./features/finance/savings').then((m) => m.Savings) },
+      { path: 'finance/savings/:goalId', loadComponent: () => import('./features/finance/savings').then((m) => m.Savings) },
+      { path: 'finance/recurring', loadComponent: () => import('./features/finance/recurring').then((m) => m.Recurring) },
+      {
+        path: 'finance/subscriptions', data: { initialView: 'subscriptions' },
+        loadComponent: () => import('./features/finance/recurring').then((m) => m.Recurring),
+      },
+      { path: 'finance/reports', loadComponent: () => import('./features/finance/reports').then((m) => m.Reports) },
+      // Links in budget and shared-expense notifications.
+      { path: 'finance/budgets/:id', redirectTo: 'finance' },
+      { path: 'finance/transactions/:id', redirectTo: 'finance' },
       { path: 'tasks', loadComponent: () => import('./features/planner/tasks').then((m) => m.Tasks) },
       { path: 'calendar', loadComponent: () => import('./features/planner/calendar').then((m) => m.Calendar) },
       { path: 'shopping', loadComponent: () => import('./features/shopping/shopping-lists').then((m) => m.ShoppingLists) },

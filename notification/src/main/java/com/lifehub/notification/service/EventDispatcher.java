@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.lifehub.notification.config.NotificationProperties;
+import com.lifehub.notification.config.PushProperties;
 import com.lifehub.notification.mapper.NotificationMapper;
 import com.lifehub.notification.model.dto.NotificationPreferenceDTO;
 import com.lifehub.notification.model.entity.Channel;
@@ -30,7 +31,7 @@ import tools.jackson.databind.JsonNode;
 /**
  * Handles one event end to end, in one transaction: skip duplicates, fill in an unknown workspace, update the
  * directory, work out the
- * notifications, apply each recipient's preferences, store them, and queue email deliveries.
+ * notifications, apply each recipient's preferences, store them, and queue email and push deliveries.
  */
 @Service
 @RequiredArgsConstructor
@@ -48,6 +49,7 @@ public class EventDispatcher {
     private final PreferenceRepository preferences;
     private final DeliveryAttemptRepository deliveries;
     private final NotificationProperties properties;
+    private final PushProperties pushProperties;
     private final ApplicationEventPublisher applicationEvents;
     private final Clock clock;
 
@@ -65,11 +67,12 @@ public class EventDispatcher {
         }
     }
 
-    /** Stores the draft for its recipient (or merges it into a recent group) and queues email if wanted. */
+    /** Stores the draft for its recipient (or merges it into a recent group) and queues email and push if wanted. */
     private void deliver(NotificationDraft draft, UUID eventId) {
         Map<NotificationType, NotificationPreferenceDTO> prefs = preferences.findByUser(draft.userId());
         NotificationPreferenceDTO pref = prefs.getOrDefault(draft.type(), PreferenceDefaults.of(draft.type()));
-        if (!pref.inApp() && !pref.email()) {
+        boolean push = pref.pushOn() && pushProperties.configured();
+        if (!pref.inApp() && !pref.email() && !push) {
             return;
         }
         Instant now = clock.instant();
@@ -85,20 +88,23 @@ public class EventDispatcher {
                 notification.markRead(true, now);
             }
         } else {
-            // saveAndFlush: an email delivery row may follow, written with plain SQL and referencing this row.
+            // saveAndFlush: delivery rows may follow, written with plain SQL and referencing this row.
             notification = notifications.saveAndFlush(new Notification(Ids.newId(), draft.userId(), draft.workspaceId(),
                     draft.type(), draft.title(), draft.body(), draft.link(), draft.groupKey(), eventId, now));
             if (!pref.inApp()) {
-                // Email only: keep the row for the email's content, but do not show it as unread in the app.
+                // Email or push only: keep the row for its content, but do not show it as unread in the app.
                 notification.markRead(true, now);
             }
         }
         if (pref.inApp()) {
             applicationEvents.publishEvent(new NotificationCreated(draft.userId(), NotificationMapper.toDto(notification)));
         }
-        // A grouped update is not emailed again: one email per group is enough.
+        // A grouped update is not emailed or pushed again: one per group is enough.
         if (pref.email() && properties.emailEnabled() && !grouped) {
             deliveries.queue(notification.getId(), Channel.EMAIL);
+        }
+        if (push && !grouped) {
+            deliveries.queue(notification.getId(), Channel.PUSH);
         }
     }
 }

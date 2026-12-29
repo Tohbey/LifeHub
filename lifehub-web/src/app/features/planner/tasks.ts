@@ -1,20 +1,29 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
-import { PlannerApi, Task, TaskStatus } from '../../core/api/planner.api';
+import { Frequency, PlannerApi, Task, TaskStatus } from '../../core/api/planner.api';
 import { WorkspaceService } from '../../core/workspace/workspace.service';
-import { dateTime, toInstant, toLocalInput } from '../../shared/format';
+import { CreateForm } from '../../shared/create-form';
+import { dateTime, repeatLabel, toInstant, toLocalInput } from '../../shared/format';
+import { Icon } from '../../shared/icon';
 import { runWithToast } from '../../shared/run';
 import { ToastService } from '../../shared/toast.service';
 
 /** planner tasks for the current workspace: create, assign, complete and reopen. */
 @Component({
   selector: 'lh-tasks',
-  imports: [FormsModule],
+  imports: [FormsModule, Icon],
   template: `
-    <header class="page-head"><div class="grow"><h1>Tasks</h1><p class="subtitle">A shared to-do list. Assign, finish and keep track.</p></div></header>
-    <section class="card">
-      <h2>New task</h2>
+    <header class="page-head">
+      <div class="grow"><h1>Tasks</h1><p class="subtitle">A shared to-do list. Assign, finish and keep track.</p></div>
+      @if (!form.isOpen()) { <button class="button" (click)="form.open()"><lh-icon name="plus" [size]="18" /> New task</button> }
+    </header>
+    @if (form.isOpen()) {
+    <section class="card" data-create-form>
+      <div class="card-head">
+        <h2 class="grow">New task</h2>
+        <button type="button" class="icon-button" (click)="form.close()" aria-label="Close the new task form"><lh-icon name="close" [size]="18" /></button>
+      </div>
       <form class="form" (ngSubmit)="create()">
         <div class="row">
           <label class="grow">Title <input name="title" required maxlength="200" [(ngModel)]="title" /></label>
@@ -24,13 +33,28 @@ import { ToastService } from '../../shared/toast.service';
               @for (m of ws.members(); track m.userId) { <option [ngValue]="m.userId">{{ ws.name(m.userId) }}</option> }
             </select>
           </label>
-          <label>Due <input name="due" type="datetime-local" [min]="minDue()" [(ngModel)]="due" /></label>
+          <label>Due <input name="due" type="datetime-local" [min]="minDue()" [required]="!!frequency" [(ngModel)]="due" /></label>
         </div>
+        <div class="row">
+          <label>Repeat
+            <select name="frequency" [(ngModel)]="frequency">
+              <option [ngValue]="null">Does not repeat</option>
+              <option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option>
+              <option value="MONTHLY">Monthly</option><option value="YEARLY">Yearly</option>
+            </select>
+          </label>
+          @if (frequency) {
+            <label>Every <input name="interval" type="number" min="1" max="99" class="short" [(ngModel)]="interval" /></label>
+            <label>Until (optional) <input name="until" type="date" [min]="due.slice(0, 10)" [(ngModel)]="until" /></label>
+          }
+        </div>
+        @if (frequency) { <p class="hint">A repeating task needs a due date. Ticking it off adds the next one.</p> }
         <label>Notes <textarea name="description" rows="2" maxlength="2000" [(ngModel)]="description"></textarea></label>
         @if (dueInPast()) { <p class="hint error-text">The due date cannot be in the past.</p> }
-        <button class="button" [disabled]="busy() || dueInPast()">Add task</button>
+        <button class="button" [disabled]="busy() || dueInPast() || (!!frequency && !due)">Add task</button>
       </form>
     </section>
+    }
 
     <section class="card">
       <div class="row">
@@ -40,13 +64,15 @@ import { ToastService } from '../../shared/toast.service';
         </select>
         <label class="checkbox"><input type="checkbox" name="mine" [(ngModel)]="mine" (ngModelChange)="load()" /> Assigned to me</label>
       </div>
+      @if (tasks().length) {
       <table class="table">
-        <thead><tr><th></th><th>Task</th><th>Assignee</th><th>Due</th><th></th></tr></thead>
+        <thead><tr><th><span class="sr-only">Done</span></th><th>Task</th><th>Assignee</th><th>Due</th><th></th></tr></thead>
         <tbody>
           @for (t of tasks(); track t.id) {
             <tr [class.done]="t.status === 'DONE'" [class.overdue]="isOverdue(t)">
               <td><input type="checkbox" [checked]="t.status === 'DONE'" (change)="toggle(t)" [attr.aria-label]="'Complete ' + t.title" /></td>
               <td>{{ t.title }}
+                @if (t.recurrence) { <span class="tag">{{ repeatLabel(t.recurrence) }}</span> }
                 @if (t.description) { <div class="muted small">{{ t.description }}</div> }
                 @if (t.status === 'DONE') { <div class="muted small">Done by {{ ws.name(t.completedByUserId) }} {{ dateTime(t.completedAt) }}</div> }
               </td>
@@ -60,12 +86,18 @@ import { ToastService } from '../../shared/toast.service';
               <td>{{ dateTime(t.dueAt) }}</td>
               <td class="actions">
                 <span class="muted small">by {{ ws.name(t.createdByUserId) }}</span>
+                @if (t.recurrence && t.status === 'OPEN') {
+                  <button class="button ghost" (click)="stopRepeating(t)" [attr.aria-label]="'Stop repeating ' + t.title">Stop repeating</button>
+                }
                 @if (canDelete(t)) { <button class="button ghost danger" (click)="remove(t)" [attr.aria-label]="'Delete ' + t.title">Delete</button> }
               </td>
             </tr>
-          } @empty { <tr><td colspan="5" class="muted">No tasks.</td></tr> }
+          }
         </tbody>
       </table>
+      } @else {
+        <p class="empty-line">{{ emptyText() }} @if (!form.isOpen()) { <button class="link-button" (click)="form.open()">Add a task</button> }</p>
+      }
     </section>
   `,
 })
@@ -74,6 +106,7 @@ export class Tasks implements OnInit {
   private readonly api = inject(PlannerApi);
   private readonly toasts = inject(ToastService);
 
+  protected readonly form = new CreateForm();
   protected readonly tasks = signal<Task[]>([]);
   protected readonly busy = signal(false);
   protected readonly dateTime = dateTime;
@@ -81,6 +114,10 @@ export class Tasks implements OnInit {
   protected description = '';
   protected assignee: string | null = null;
   protected due = '';
+  protected frequency: Frequency | null = null;
+  protected interval = 1;
+  protected until = '';
+  protected readonly repeatLabel = repeatLabel;
   protected status: TaskStatus | '' = 'OPEN';
   protected mine = false;
 
@@ -100,19 +137,35 @@ export class Tasks implements OnInit {
     await runWithToast(this.busy, this.toasts, async () => {
       await this.api.createTask(this.id, {
         title: this.title, description: this.description || undefined, assigneeUserId: this.assignee, dueAt: toInstant(this.due),
+        recurrence: this.frequency ? { frequency: this.frequency, interval: Number(this.interval) || 1, until: this.until || null } : null,
       });
       this.title = '';
       this.description = '';
       this.due = '';
+      this.frequency = null;
+      this.interval = 1;
+      this.until = '';
       this.toasts.success(this.assignee && this.assignee !== this.ws.me()?.id ? 'Task added; the assignee is notified.' : 'Task added.');
       await this.load();
     });
   }
 
-  /** PATCH /tasks/{id} with status DONE or OPEN. */
+  /** PATCH /tasks/{id} with status DONE or OPEN; finishing a repeating task adds its next occurrence. */
   protected async toggle(t: Task): Promise<void> {
     await runWithToast(this.busy, this.toasts, async () => {
-      await this.api.updateTask(this.id, t.id, { status: t.status === 'DONE' ? 'OPEN' : 'DONE' });
+      const updated = await this.api.updateTask(this.id, t.id, { status: t.status === 'DONE' ? 'OPEN' : 'DONE' });
+      if (updated.status === 'DONE' && updated.recurrence) {
+        this.toasts.success(updated.nextTaskId ? 'Done. The next one is on the list.' : 'Done. That was the last one in the series.');
+      }
+      await this.load();
+    });
+  }
+
+  /** PATCH /tasks/{id} with stopRepeating: this one stays, no more are added. */
+  protected async stopRepeating(t: Task): Promise<void> {
+    await runWithToast(this.busy, this.toasts, async () => {
+      await this.api.updateTask(this.id, t.id, { stopRepeating: true });
+      this.toasts.success(`"${t.title}" no longer repeats.`);
       await this.load();
     });
   }
@@ -151,6 +204,12 @@ export class Tasks implements OnInit {
   /** True when the chosen due time is already in the past; the API refuses those too. */
   protected dueInPast(): boolean {
     return !!this.due && new Date(this.due).getTime() < Date.now() - 60_000;
+  }
+
+  /** What the empty list says, for the filters in use. */
+  protected emptyText(): string {
+    const who = this.mine ? ' assigned to you' : '';
+    return this.status === 'OPEN' ? `Nothing open${who}.` : this.status === 'DONE' ? `No finished tasks${who} yet.` : `No tasks${who} yet.`;
   }
 
   /** True for an open task past its due time. */

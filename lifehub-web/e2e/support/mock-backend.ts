@@ -45,6 +45,9 @@ export class MockBackend {
   meals: any[] = [];
   notes: any[] = [];
   bookmarks: any[] = [];
+  goals: any[] = [];
+  recurring: any[] = [];
+  pushEnabled = false;
   unread = 0;
   private nextId = 1;
 
@@ -91,6 +94,9 @@ export class MockBackend {
     // The live stream: answered with "unavailable" unless a spec sends events with streamEvents().
     this.on('GET', /^\/api\/v1\/me\/notifications\/stream$/, () => ({ status: 503, body: {} }));
     this.on('GET', /^\/api\/v1\/me\/notification-preferences$/, () => ({ body: [] }));
+    this.on('GET', /^\/api\/v1\/me\/notifications\/push\/config$/, () => ({
+      body: this.pushEnabled ? { enabled: true, publicKey: 'BPublicKeyForTests' } : { enabled: false, publicKey: null },
+    }));
 
     this.on('GET', /^\/api\/v1\/workspaces\/[^/]+\/finance\/summary$/, () => ({
       body: { from: '2026-11-01T00:00:00Z', to: '2026-12-01T00:00:00Z', currencies: [] },
@@ -103,6 +109,55 @@ export class MockBackend {
       return { status: 201, body: t };
     });
     this.on('GET', /^\/api\/v1\/workspaces\/[^/]+\/budgets$/, () => ({ body: page([]) }));
+
+    this.on('GET', /^\/api\/v1\/workspaces\/[^/]+\/savings-goals$/, () => ({ body: page(this.goals) }));
+    this.on('POST', /^\/api\/v1\/workspaces\/[^/]+\/savings-goals$/, (r) => {
+      const g = { id: this.id('goal'), savedAmount: 0, remaining: r.body.targetAmount, percent: 0, monthlyNeeded: null,
+        reachedAt: null, targetDate: null, createdByUserId: this.me.id, createdAt: new Date().toISOString(), ...r.body };
+      this.goals.push(g);
+      return { status: 201, body: g };
+    });
+    this.on('POST', /^\/api\/v1\/workspaces\/[^/]+\/savings-goals\/([^/]+)\/contributions$/, (r, m) => {
+      const g = this.goals.find((x) => x.id === m[1]);
+      g.savedAmount = Math.round((g.savedAmount + r.body.amount) * 100) / 100;
+      g.remaining = Math.max(0, Math.round((g.targetAmount - g.savedAmount) * 100) / 100);
+      g.percent = Math.min(100, Math.floor((g.savedAmount * 100) / g.targetAmount));
+      if (!g.reachedAt && g.savedAmount >= g.targetAmount) {
+        g.reachedAt = new Date().toISOString();
+      }
+      return { status: 201, body: { ...g } };
+    });
+    this.on('GET', /^\/api\/v1\/workspaces\/[^/]+\/savings-goals\/[^/]+\/contributions$/, () => ({ body: page([]) }));
+
+    this.on('GET', /^\/api\/v1\/workspaces\/[^/]+\/finance\/recurring-transactions$/, () => ({ body: page(this.recurring) }));
+    this.on('POST', /^\/api\/v1\/workspaces\/[^/]+\/finance\/recurring-transactions$/, (r) => {
+      const rule = { id: this.id('rule'), payerUserId: this.me.id, subscription: false, categoryId: null, until: null,
+        reminderDaysBefore: null, paused: false, lastTransactionId: null, monthlyCost: r.body.amount,
+        nextRunOn: r.body.startsOn, createdByUserId: this.me.id, createdAt: new Date().toISOString(), ...r.body };
+      this.recurring.push(rule);
+      return { status: 201, body: rule };
+    });
+    this.on('PATCH', /^\/api\/v1\/workspaces\/[^/]+\/finance\/recurring-transactions\/([^/]+)$/, (r, m) => {
+      const rule = this.recurring.find((x) => x.id === m[1]);
+      Object.assign(rule, r.body);
+      return { body: rule };
+    });
+    this.on('DELETE', /^\/api\/v1\/workspaces\/[^/]+\/finance\/recurring-transactions\/([^/]+)$/, (_r, m) => {
+      this.recurring = this.recurring.filter((x) => x.id !== m[1]);
+      return { status: 204 };
+    });
+    this.on('GET', /^\/api\/v1\/workspaces\/[^/]+\/finance\/subscriptions\/summary$/, () => ({
+      body: { totals: [], days: 30, upcoming: [] },
+    }));
+    this.on('GET', /^\/api\/v1\/workspaces\/[^/]+\/finance\/reports\/monthly$/, (r) => ({
+      body: { from: r.query.get('from'), to: r.query.get('to'), currencies: [] },
+    }));
+    this.on('GET', /^\/api\/v1\/workspaces\/[^/]+\/finance\/reports\/categories$/, (r) => ({
+      body: { from: r.query.get('from'), to: r.query.get('to'), ...previousPeriod(r.query.get('from')!, r.query.get('to')!), currencies: [] },
+    }));
+    this.on('GET', /^\/api\/v1\/workspaces\/[^/]+\/finance\/reports\/members$/, (r) => ({
+      body: { from: r.query.get('from'), to: r.query.get('to'), currencies: [] },
+    }));
 
     this.on('GET', /^\/api\/v1\/workspaces\/[^/]+\/tasks$/, (r) => ({
       body: page(this.tasks.filter((t) => !r.query.get('status') || t.status === r.query.get('status'))),
@@ -300,4 +355,12 @@ function record(request: Request): RecordedRequest {
     body = request.postData();
   }
   return { method: request.method(), path: url.pathname, query: url.searchParams, body, authorization: request.headers()['authorization'] };
+}
+
+/** The months just before from..to, as the categories report returns them ("2026-08", "2026-10" before "2026-11".."2027-01"). */
+function previousPeriod(from: string, to: string): { previousFrom: string; previousTo: string } {
+  const index = (m: string) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1;
+  const month = (i: number) => `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+  const length = index(to) - index(from) + 1;
+  return { previousFrom: month(index(from) - length), previousTo: month(index(from) - 1) };
 }

@@ -44,6 +44,8 @@ public class NotificationRules {
             case "member.role.changed" -> memberRoleChanged(event, directory, actor);
             case "transaction.created" -> transactionCreated(event, directory, ws, actor);
             case "budget.threshold.exceeded" -> budgetExceeded(event, directory, ws);
+            case "savings.goal.reached" -> savingsGoalReached(event, directory, ws, actor);
+            case "subscription.renewal.due" -> subscriptionRenewal(event, directory, ws);
             case "task.assigned" -> taskAssigned(event, directory, ws, actor);
             case "task.completed" -> taskCompleted(event, directory, ws, actor);
             case "task.overdue" -> taskOverdue(event, directory, ws);
@@ -133,6 +135,29 @@ public class NotificationRules {
         return toMembers(directory, ws, Set.of(), NotificationType.BUDGET_ALERT, title,
                 "Spent " + p.spent() + " of " + p.limit() + " " + p.currency() + " this period.",
                 "/finance/budgets/" + p.budgetId());
+    }
+
+    /** Tells every member, except the one whose contribution reached it, that a savings goal was reached. */
+    private List<NotificationDraft> savingsGoalReached(EventEnvelope<JsonNode> event, Directory directory, UUID ws,
+            UUID actor) {
+        var p = reader.payload(event, ConsumedEvents.SavingsGoalReached.class);
+        return toMembers(directory, ws, exclude(actor), NotificationType.SAVINGS_GOAL, "Goal reached: " + p.name(),
+                "\"" + p.name() + "\" has reached its target of " + p.targetAmount() + " " + p.currency() + ".",
+                "/finance/savings/" + p.savingsGoalId());
+    }
+
+    /** Tells the payer that a subscription renews soon, or every member when the payer is no longer one. */
+    private List<NotificationDraft> subscriptionRenewal(EventEnvelope<JsonNode> event, Directory directory, UUID ws) {
+        var p = reader.payload(event, ConsumedEvents.SubscriptionRenewalDue.class);
+        Map<UUID, String> members = directory.activeMembers(ws);
+        Collection<UUID> recipients = p.payerUserId() != null && members.containsKey(p.payerUserId())
+                ? List.of(p.payerUserId()) : members.keySet();
+        return recipients.stream()
+                .map(user -> NotificationDraft.single(user, ws, NotificationType.SUBSCRIPTION_RENEWAL,
+                        p.description() + " renews soon",
+                        p.description() + " renews on " + p.renewsOn() + " for " + p.amount() + " " + p.currency() + ".",
+                        "/finance/subscriptions"))
+                .toList();
     }
 
     /** Tells the new assignee, unless they assigned the task to themselves. */

@@ -52,6 +52,13 @@ public final class ConsumedEvents {
             int thresholdPercent) {
     }
 
+    public record SavingsGoalReached(UUID savingsGoalId, String name, String targetAmount, String currency) {
+    }
+
+    public record SubscriptionRenewalDue(UUID recurringTransactionId, String description, String amount,
+            String currency, String renewsOn, UUID payerUserId) {
+    }
+
     public record TaskAssigned(UUID taskId, String title, UUID assigneeUserId) {
     }
 

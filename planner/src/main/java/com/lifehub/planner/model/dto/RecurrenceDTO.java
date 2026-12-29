@@ -6,7 +6,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 
-import com.lifehub.planner.model.entity.Frequency;
+import com.lifehub.starter.recurrence.Frequency;
 
 /**
  * How an event repeats: every {@code interval} days, weeks, months or years, in the workspace's timezone.

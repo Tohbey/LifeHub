@@ -58,6 +58,30 @@ class NotificationRulesTest {
     }
 
     @Test
+    void aReachedGoalIsCelebratedWithEveryoneButTheContributor() {
+        var drafts = drafts("savings.goal.reached", bob, """
+                {"savingsGoalId":"%s","name":"Holiday","savedAmount":"510.00","targetAmount":"500.00","currency":"GBP"}
+                """.formatted(Ids.newId()));
+
+        assertThat(drafts).extracting(NotificationDraft::userId).containsExactlyInAnyOrder(alice, carol);
+        assertThat(drafts.get(0).type()).isEqualTo(NotificationType.SAVINGS_GOAL);
+        assertThat(drafts.get(0).body()).isEqualTo("\"Holiday\" has reached its target of 500.00 GBP.");
+    }
+
+    @Test
+    void aRenewalGoesToThePayerOrEveryoneWhenThePayerLeft() {
+        String payload = """
+                {"recurringTransactionId":"%s","description":"Netflix","amount":"10.99","currency":"GBP",
+                 "renewsOn":"2026-12-01","payerUserId":"%s"}""";
+        var toPayer = drafts("subscription.renewal.due", null, payload.formatted(Ids.newId(), bob));
+        assertThat(toPayer).extracting(NotificationDraft::userId).containsExactly(bob);
+        assertThat(toPayer.get(0).body()).isEqualTo("Netflix renews on 2026-12-01 for 10.99 GBP.");
+
+        assertThat(drafts("subscription.renewal.due", null, payload.formatted(Ids.newId(), outsider)))
+                .extracting(NotificationDraft::userId).containsExactlyInAnyOrder(alice, bob, carol);
+    }
+
+    @Test
     void taskAssignedToSomeoneElseNotifiesTheAssignee() {
         var drafts = drafts("task.assigned", alice, """
                 {"taskId":"%s","title":"Pay bill","assigneeUserId":"%s"}""".formatted(Ids.newId(), bob));

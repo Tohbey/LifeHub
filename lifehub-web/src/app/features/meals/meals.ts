@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Ingredient, MEAL_SLOTS, MealPlanEntry, MealSlot, MealsApi, Recipe } from '../../core/api/meals.api';
 import { ShoppingApi, ShoppingList } from '../../core/api/shopping.api';
 import { WorkspaceService } from '../../core/workspace/workspace.service';
+import { CreateForm } from '../../shared/create-form';
 import { Icon } from '../../shared/icon';
 import { runWithToast } from '../../shared/run';
 import { ToastService } from '../../shared/toast.service';
@@ -15,16 +16,25 @@ const SLOT_NAMES: Record<MealSlot, string> = { BREAKFAST: 'Breakfast', LUNCH: 'L
   selector: 'lh-meals',
   imports: [FormsModule, Icon],
   template: `
-    <header class="page-head"><div class="grow"><h1>Meals</h1><p class="subtitle">Plan the week and keep the recipes you cook.</p></div></header>
+    <header class="page-head">
+      <div class="grow"><h1>Meals</h1><p class="subtitle">Plan the week and keep the recipes you cook.</p></div>
+      @if (!form.isOpen()) {
+        <button class="button" (click)="form.open()"><lh-icon name="plus" [size]="18" /> {{ tab() === 'plan' ? 'Plan a meal' : 'New recipe' }}</button>
+      }
+    </header>
 
     <div class="tabs" role="tablist">
-      <button role="tab" [class.active]="tab() === 'plan'" [attr.aria-selected]="tab() === 'plan'" (click)="tab.set('plan')">Week plan</button>
-      <button role="tab" [class.active]="tab() === 'recipes'" [attr.aria-selected]="tab() === 'recipes'" (click)="tab.set('recipes')">Recipes</button>
+      <button role="tab" [class.active]="tab() === 'plan'" [attr.aria-selected]="tab() === 'plan'" (click)="switchTab('plan')">Week plan</button>
+      <button role="tab" [class.active]="tab() === 'recipes'" [attr.aria-selected]="tab() === 'recipes'" (click)="switchTab('recipes')">Recipes</button>
     </div>
 
     @if (tab() === 'plan') {
-      <section class="card">
-        <h2>Plan a meal</h2>
+      @if (form.isOpen()) {
+      <section class="card" data-create-form>
+        <div class="card-head">
+          <h2 class="grow">Plan a meal</h2>
+          <button type="button" class="icon-button" (click)="form.close()" aria-label="Close the plan form"><lh-icon name="close" [size]="18" /></button>
+        </div>
         <form class="form" (ngSubmit)="plan()">
           <div class="row">
             <label>Day
@@ -46,13 +56,20 @@ const SLOT_NAMES: Record<MealSlot, string> = { BREAKFAST: 'Breakfast', LUNCH: 'L
           </div>
           <div class="row">
             @if (!recipeId) {
-              <label class="grow">What are you eating? <input name="title" maxlength="120" [(ngModel)]="title" placeholder="Takeaway" /></label>
+              <label class="grow">What are you eating?
+                <input name="title" maxlength="120" [(ngModel)]="title" (ngModelChange)="missingTitle.set(false)" placeholder="e.g. Takeaway"
+                       [attr.aria-invalid]="missingTitle()" [attr.aria-describedby]="missingTitle() ? 'meal-title-error' : null" />
+              </label>
             }
-            <label class="grow">Note (optional) <input name="note" maxlength="300" [(ngModel)]="note" placeholder="Bob cooks" /></label>
+            <label class="grow">Note (optional) <input name="note" maxlength="300" [(ngModel)]="note" placeholder="e.g. Bob cooks" /></label>
           </div>
-          <button class="button" [disabled]="busy() || (!recipeId && !title.trim())">Add to plan</button>
+          @if (missingTitle() && !recipeId) {
+            <p class="hint error-text" id="meal-title-error">Say what you are eating, or pick a recipe.</p>
+          }
+          <button class="button" [disabled]="busy()">Add to plan</button>
         </form>
       </section>
+      }
 
       <section class="card">
         <div class="row">
@@ -84,8 +101,12 @@ const SLOT_NAMES: Record<MealSlot, string> = { BREAKFAST: 'Breakfast', LUNCH: 'L
         </table>
       </section>
     } @else {
-      <section class="card">
-        <h2>{{ editingId ? 'Edit recipe' : 'Add a recipe' }}</h2>
+      @if (form.isOpen()) {
+      <section class="card" data-create-form>
+        <div class="card-head">
+          <h2 class="grow">{{ editingId ? 'Edit recipe' : 'Add a recipe' }}</h2>
+          <button type="button" class="icon-button" (click)="closeRecipe()" aria-label="Close the recipe form"><lh-icon name="close" [size]="18" /></button>
+        </div>
         <form class="form" (ngSubmit)="saveRecipe()">
           <div class="row">
             <label class="grow">Name <input name="rname" required maxlength="120" [(ngModel)]="draft.name" placeholder="Jollof rice" /></label>
@@ -106,10 +127,11 @@ const SLOT_NAMES: Record<MealSlot, string> = { BREAKFAST: 'Breakfast', LUNCH: 'L
           <label>Source link (optional) <input name="source" type="url" maxlength="500" [(ngModel)]="draft.sourceUrl" placeholder="https://" /></label>
           <div class="row">
             <button class="button" [disabled]="busy()">{{ editingId ? 'Save recipe' : 'Add recipe' }}</button>
-            @if (editingId) { <button type="button" class="button ghost" (click)="resetDraft()">Cancel</button> }
+            @if (editingId) { <button type="button" class="button ghost" (click)="closeRecipe()">Cancel</button> }
           </div>
         </form>
       </section>
+      }
 
       <section class="card">
         <div class="row">
@@ -137,14 +159,17 @@ const SLOT_NAMES: Record<MealSlot, string> = { BREAKFAST: 'Breakfast', LUNCH: 'L
               <button class="button ghost" (click)="edit(r)">Edit</button>
               <button class="button ghost danger" (click)="deleteRecipe(r)" [attr.aria-label]="'Delete ' + r.name">Delete</button>
             </li>
-          } @empty { <li class="muted">No recipes yet. Add the meals you cook most.</li> }
+          } @empty {
+            <li class="empty-line">{{ search.trim() ? 'No recipes match.' : 'No recipes yet.' }}
+              @if (!form.isOpen()) { <button class="link-button" (click)="form.open()">Add the meals you cook most</button> }</li>
+          }
         </ul>
       </section>
     }
   `,
   styles: `
     .week th[scope="row"] { white-space: nowrap; }
-    .week tr.today th[scope="row"] { box-shadow: inset 4px 0 0 var(--marigold); padding-left: 16px; }
+    .week tr.today th[scope="row"] { box-shadow: inset 4px 0 0 var(--sage); padding-left: 16px; }
     .week td { vertical-align: top; min-width: 140px; }
     .meal { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 2px 0; }
     .meal .icon-button { width: 28px; height: 28px; }
@@ -158,7 +183,10 @@ export class Meals implements OnInit {
   private readonly shopping = inject(ShoppingApi);
   private readonly toasts = inject(ToastService);
 
+  protected readonly form = new CreateForm();
   protected readonly tab = signal<'plan' | 'recipes'>('plan');
+  /** Set when "Add to plan" is pressed with neither a recipe nor a title. */
+  protected readonly missingTitle = signal(false);
   protected readonly busy = signal(false);
   protected readonly slots = MEAL_SLOTS;
   protected readonly recipes = signal<Recipe[]>([]);
@@ -210,8 +238,20 @@ export class Meals implements OnInit {
     void this.loadWeek();
   }
 
+  /** Shows the other tab, closing a form left open on this one. */
+  protected switchTab(tab: 'plan' | 'recipes'): void {
+    if (tab !== this.tab()) {
+      this.closeRecipe();
+      this.tab.set(tab);
+    }
+  }
+
   /** POST /meals. */
   protected async plan(): Promise<void> {
+    if (!this.recipeId && !this.title.trim()) {
+      this.missingTitle.set(true);
+      return;
+    }
     await runWithToast(this.busy, this.toasts, async () => {
       await this.api.addMeal(this.id, { date: this.day, slot: this.slot, recipeId: this.recipeId,
         title: this.recipeId ? undefined : this.title.trim(), note: this.note.trim() || undefined });
@@ -253,14 +293,20 @@ export class Meals implements OnInit {
       } else {
         await this.api.createRecipe(this.id, body);
       }
-      this.toasts.success(this.editingId ? 'Recipe saved.' : 'Recipe added.');
-      this.resetDraft();
+      if (this.editingId) {
+        this.toasts.success('Recipe saved.');
+        this.closeRecipe();
+      } else {
+        this.toasts.success('Recipe added.');
+        this.resetDraft();
+      }
       await this.loadRecipes();
     });
   }
 
   /** Loads a recipe into the form. */
   protected edit(r: Recipe): void {
+    this.form.open();
     this.editingId = r.id;
     this.draft = { name: r.name, servings: r.servings, instructions: r.instructions ?? '', sourceUrl: r.sourceUrl ?? '',
       ingredients: r.ingredients.map((i) => ({ ...i })) };
@@ -269,6 +315,13 @@ export class Meals implements OnInit {
   protected resetDraft(): void {
     this.editingId = null;
     this.draft = emptyDraft();
+  }
+
+  /** Clears and hides the form. */
+  protected closeRecipe(): void {
+    this.resetDraft();
+    this.missingTitle.set(false);
+    this.form.close();
   }
 
   /** DELETE /recipes/{id}; planned meals keep their title. */

@@ -25,6 +25,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.lifehub.notification.service.NotificationService;
 import com.lifehub.notification.service.PreferenceService;
+import com.lifehub.notification.service.PushService;
 import com.lifehub.notification.service.NotificationStreams;
 import com.lifehub.starter.membership.WorkspaceAccess;
 
@@ -65,6 +66,9 @@ class OpenApiDocsTest {
     @MockitoBean
     WorkspaceAccess workspaceAccess;
 
+    @MockitoBean
+    PushService pushService;
+
 
     @Test
     void publicDocsDescribeEveryEndpoint() throws Exception {
@@ -81,6 +85,8 @@ class OpenApiDocsTest {
         assertThat(docs).contains("\"/api/v1/me/notification-preferences\"");
         assertThat(docs).contains("\"name\":\"Notifications\"");
         assertThat(docs).contains("\"name\":\"Notification preferences\"");
+        assertThat(docs).contains("\"/api/v1/me/notifications/push/config\"",
+                "\"/api/v1/me/notifications/push/subscriptions\"", "\"name\":\"Browser push\"");
         assertThat(docs).contains("\"summary\":\"List my notifications\"", "\"401\"", "#/components/schemas/ProblemDetail");
         assertThat(docs).doesNotContain("\"/internal/v1");
     }

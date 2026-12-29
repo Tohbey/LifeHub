@@ -129,13 +129,22 @@ Notification keeps its own copy of who belongs to which workspace, built from `u
 | `transaction.updated` | 1 | 2 | A | A transaction or its splits change |
 | `transaction.deleted` | 1 | 2 | A | A transaction is soft deleted |
 | `budget.threshold.exceeded` | 1 | 2 | N, A | Spending in a budget period crosses a threshold |
+| `savings.goal.created` | 1 | 4 | A | A savings goal is created |
+| `savings.goal.deleted` | 1 | 4 | A | A savings goal and its contributions are deleted |
+| `savings.contribution.added` | 1 | 4 | A | Money is added to (or withdrawn from) a goal |
+| `savings.goal.reached` | 1 | 4 | N, A | A goal's saved amount first reaches its target |
+| `recurring.transaction.created` | 1 | 4 | A | A recurring income, expense or subscription is set up |
+| `recurring.transaction.updated` | 1 | 4 | A | A rule changes, is paused or is resumed |
+| `recurring.transaction.deleted` | 1 | 4 | A | A rule is deleted (its transactions stay) |
+| `subscription.renewal.due` | 1 | 4 | N, A | Finance's scheduler reaches a subscription's reminder time |
 
 ```jsonc
 // transaction.created
 { "transactionId": "…", "type": "EXPENSE", "description": "Electricity bill",
   "amount": "120.00", "currency": "GBP", "categoryId": "…",
   "payerUserId": "…", "occurredAt": "2026-11-09T10:00:00Z",
-  "splits": [ { "userId": "…", "amount": "60.00" }, { "userId": "…", "amount": "60.00" } ] }
+  "splits": [ { "userId": "…", "amount": "60.00" }, { "userId": "…", "amount": "60.00" } ],
+  "recurringTransactionId": null }   // the rule that recorded it (actorUserId: null), or null when entered by hand
 
 // transaction.updated
 { "transactionId": "…", "changedFields": ["amount", "splits"],
@@ -150,7 +159,39 @@ Notification keeps its own copy of who belongs to which workspace, built from `u
   "limit": "300.00", "spent": "312.40", "currency": "GBP", "thresholdPercent": 100 }
 ```
 
-`splits` is empty for personal transactions. Notification tells split participants other than the actor about shared expenses. `budget.threshold.exceeded` is published once per budget, period and threshold (for example 80 and 100).
+```jsonc
+// savings.goal.created
+{ "savingsGoalId": "…", "name": "Summer holiday", "targetAmount": "1500.00", "currency": "GBP", "targetDate": "2027-06-30" }
+
+// savings.goal.deleted
+{ "savingsGoalId": "…", "name": "Summer holiday" }
+
+// savings.contribution.added (amount is negative for a withdrawal)
+{ "savingsGoalId": "…", "name": "Summer holiday", "contributionId": "…", "amount": "50.00",
+  "savedAmount": "650.00", "targetAmount": "1500.00", "currency": "GBP" }
+
+// savings.goal.reached (once per goal)
+{ "savingsGoalId": "…", "name": "Summer holiday", "savedAmount": "1510.00", "targetAmount": "1500.00", "currency": "GBP" }
+
+// recurring.transaction.created
+{ "recurringTransactionId": "…", "type": "EXPENSE", "description": "Netflix", "amount": "10.99", "currency": "GBP",
+  "categoryId": null, "payerUserId": "…", "subscription": true,
+  "recurrence": { "frequency": "MONTHLY", "interval": 1, "startsOn": "2025-03-15", "until": null },
+  "nextRunOn": "2026-12-15" }
+
+// recurring.transaction.updated
+{ "recurringTransactionId": "…", "description": "Netflix", "changedFields": ["amount", "paused"],
+  "paused": false, "nextRunOn": "2026-12-15" }
+
+// recurring.transaction.deleted
+{ "recurringTransactionId": "…", "description": "Netflix" }
+
+// subscription.renewal.due (actorUserId: null)
+{ "recurringTransactionId": "…", "description": "Netflix", "amount": "10.99", "currency": "GBP",
+  "renewsOn": "2026-12-15", "payerUserId": "…" }
+```
+
+`splits` is empty for personal transactions and for those a recurring rule records. Notification tells split participants other than the actor about shared expenses. `budget.threshold.exceeded` is published once per budget, period and threshold (for example 80 and 100).
 
 ### task.events
 
@@ -163,8 +204,9 @@ Notification keeps its own copy of who belongs to which workspace, built from `u
 | `task.overdue` | 1 | 2 | N, A | Planner's scheduler finds an open task past its due time |
 
 ```jsonc
-// task.created
-{ "taskId": "…", "title": "Pay electricity bill", "assigneeUserId": null, "dueAt": "2026-11-20T18:00:00Z" }
+// task.created (recurrence: null for a one-off task; previousTaskId: the occurrence whose completion created it)
+{ "taskId": "…", "title": "Pay electricity bill", "assigneeUserId": null, "dueAt": "2026-11-20T18:00:00Z",
+  "recurrence": { "frequency": "MONTHLY", "interval": 1, "until": null }, "previousTaskId": null }
 
 // task.assigned
 { "taskId": "…", "title": "Pay electricity bill", "assigneeUserId": "…",
@@ -229,4 +271,4 @@ Notification batches these per list (for example one notification per list per f
 
 ### Not yet catalogued
 
-`notes` and meal plans publish nothing: nobody needs to be told about them. Adding a recipe's ingredients to a list publishes one ordinary `shopping.item.added` per ingredient, which notification groups per list. Savings goals and recurring transactions are not built yet. Add events here before writing the producer.
+`notes` and meal plans publish nothing: nobody needs to be told about them. Adding a recipe's ingredients to a list publishes one ordinary `shopping.item.added` per ingredient, which notification groups per list. Recurring tasks publish nothing new: completing one publishes `task.completed`, then `task.created` (and `task.assigned`) for the next occurrence, with `previousTaskId` set.

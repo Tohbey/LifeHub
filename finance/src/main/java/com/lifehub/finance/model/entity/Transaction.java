@@ -2,6 +2,7 @@ package com.lifehub.finance.model.entity;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 import jakarta.persistence.Column;
@@ -76,6 +77,14 @@ public class Transaction extends AssignedIdEntity {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    /** The recurring rule that recorded it, or null for one entered by hand. */
+    @Column(name = "recurring_transaction_id", updatable = false)
+    private UUID recurringTransactionId;
+
+    /** The occurrence of that rule it records, or null. One transaction per rule and occurrence. */
+    @Column(name = "recurring_occurrence_on", updatable = false)
+    private LocalDate recurringOccurrenceOn;
+
     /** Records a transaction. */
     public Transaction(UUID id, UUID workspaceId, EntryType type, String description, BigDecimal amount, String currency,
             UUID categoryId, UUID payerUserId, Instant occurredAt, UUID createdByUserId, Instant now) {
@@ -91,6 +100,17 @@ public class Transaction extends AssignedIdEntity {
         this.createdByUserId = createdByUserId;
         this.createdAt = now;
         this.updatedAt = now;
+    }
+
+    /** Records an occurrence of a recurring rule. */
+    public static Transaction fromRule(UUID id, RecurringTransaction rule, LocalDate occurrence, Instant occurredAt,
+            Instant now) {
+        Transaction t = new Transaction(id, rule.getWorkspaceId(), rule.getType(), rule.getDescription(),
+                rule.getAmount(), rule.getCurrency(), rule.getCategoryId(), rule.getPayerUserId(), occurredAt,
+                rule.getCreatedByUserId(), now);
+        t.recurringTransactionId = rule.getId();
+        t.recurringOccurrenceOn = occurrence;
+        return t;
     }
 
     /** Replaces the editable fields. */

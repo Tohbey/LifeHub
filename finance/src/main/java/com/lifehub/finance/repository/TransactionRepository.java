@@ -2,6 +2,7 @@ package com.lifehub.finance.repository;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -54,6 +55,39 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
             """)
     /** What was spent in one category and currency between two instants. */
     BigDecimal spent(UUID workspaceId, UUID categoryId, String currency, Instant from, Instant to);
+
+    @Query("""
+            select new com.lifehub.finance.repository.MemberTotal(t.payerUserId, t.currency, t.type, sum(t.amount))
+            from Transaction t
+            where t.workspaceId = :workspaceId and t.deletedAt is null and t.occurredAt >= :from and t.occurredAt < :to
+            group by t.payerUserId, t.currency, t.type
+            """)
+    /** What each member paid (expenses) or received (income) between two instants, per currency. */
+    List<MemberTotal> paidByMember(UUID workspaceId, Instant from, Instant to);
+
+    @Query("""
+            select new com.lifehub.finance.repository.MemberTotal(s.userId, t.currency, t.type, sum(s.amount))
+            from TransactionSplit s join Transaction t on t.id = s.transactionId
+            where t.workspaceId = :workspaceId and t.deletedAt is null and t.occurredAt >= :from and t.occurredAt < :to
+              and t.type = com.lifehub.finance.model.entity.EntryType.EXPENSE
+            group by s.userId, t.currency, t.type
+            """)
+    /** Each member's shares of shared expenses between two instants, per currency. */
+    List<MemberTotal> sharesByMember(UUID workspaceId, Instant from, Instant to);
+
+    @Query("""
+            select new com.lifehub.finance.repository.MemberTotal(t.payerUserId, t.currency, t.type, sum(t.amount))
+            from Transaction t
+            where t.workspaceId = :workspaceId and t.deletedAt is null and t.occurredAt >= :from and t.occurredAt < :to
+              and t.type = com.lifehub.finance.model.entity.EntryType.EXPENSE
+              and not exists (select 1 from TransactionSplit s where s.transactionId = t.id)
+            group by t.payerUserId, t.currency, t.type
+            """)
+    /** Expenses without splits between two instants, per payer and currency: the payer's own spending. */
+    List<MemberTotal> unsharedByPayer(UUID workspaceId, Instant from, Instant to);
+
+    /** True if this occurrence of a recurring rule was already recorded (deleted transactions included). */
+    boolean existsByRecurringTransactionIdAndRecurringOccurrenceOn(UUID recurringTransactionId, LocalDate occurrenceOn);
 
     /** True if any transaction, deleted ones included, uses the category. */
     boolean existsByCategoryId(UUID categoryId);

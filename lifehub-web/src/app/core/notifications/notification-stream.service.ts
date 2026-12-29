@@ -17,6 +17,8 @@ export class NotificationStream {
 
   readonly unread = signal(0);
   readonly connected = signal(false);
+  /** True after a stream failed or closed, until the next one opens: live updates are paused, not just starting. */
+  readonly reconnecting = signal(false);
   /** The last notification received live, so open pages can refresh. */
   readonly latest = signal<AppNotification | null>(null);
 
@@ -38,6 +40,7 @@ export class NotificationStream {
     this.controller?.abort();
     this.controller = undefined;
     this.connected.set(false);
+    this.reconnecting.set(false);
   }
 
   /** Re-reads the unread count from the API. */
@@ -61,6 +64,7 @@ export class NotificationStream {
         throw new Error(`stream answered ${response.status}`);
       }
       this.connected.set(true);
+      this.reconnecting.set(false);
       this.retryMs = 2000;
       await this.read(response.body, signal);
     } catch (error) {
@@ -71,6 +75,7 @@ export class NotificationStream {
     }
     this.connected.set(false);
     if (!signal.aborted) {
+      this.reconnecting.set(true);
       setTimeout(() => void this.connect(signal), this.retryMs);
       this.retryMs = Math.min(this.retryMs * 2, 30000);
       void this.refreshCount();

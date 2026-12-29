@@ -62,6 +62,28 @@ public class DeliveryAttemptRepository {
                 .list();
     }
 
+    /** A pending push with what the notification says. */
+    public record PendingPush(UUID id, int attempts, UUID userId, String title, String body, String link) {
+    }
+
+    /** Claims due push deliveries, locking their rows until the transaction ends (SKIP LOCKED, as for email). */
+    public List<PendingPush> claimDuePushes(int limit) {
+        return jdbc.sql("""
+                SELECT d.id, d.attempts, n.user_id, n.title, n.body, n.link
+                FROM delivery_attempts d
+                JOIN notifications n ON n.id = d.notification_id
+                WHERE d.channel = 'PUSH' AND d.status = 'PENDING' AND d.next_attempt_at <= :now
+                ORDER BY d.next_attempt_at
+                LIMIT :limit
+                FOR UPDATE OF d SKIP LOCKED
+                """)
+                .param("now", Dates.utc(clock.instant()))
+                .param("limit", limit)
+                .query((rs, n) -> new PendingPush(Ids.fromBytes(rs.getBytes(1)), rs.getInt(2),
+                        Ids.fromBytes(rs.getBytes(3)), rs.getString(4), rs.getString(5), rs.getString(6)))
+                .list();
+    }
+
     /** Marks a delivery as sent. */
     public void markSent(UUID id) {
         jdbc.sql("UPDATE delivery_attempts SET status = 'SENT', attempts = attempts + 1, sent_at = :now, last_error = NULL WHERE id = :id")

@@ -1,4 +1,4 @@
-import { dateTime, money, toInstant, toLocalInput } from './format';
+import { dateTime, localDay, localMonth, money, repeatLabel, toInstant, toLocalInput } from './format';
 
 describe('format helpers', () => {
   it('formats money with the currency symbol', () => {
@@ -19,5 +19,23 @@ describe('format helpers', () => {
   it('shows a dash for a missing date', () => {
     expect(dateTime(null)).toBe('–');
     expect(dateTime('2026-11-20T18:30:00Z')).not.toBe('–');
+  });
+});
+
+describe('repeat and month helpers', () => {
+  it('labels a schedule', () => {
+    expect(repeatLabel({ frequency: 'WEEKLY', interval: 1 })).toBe('Weekly');
+    expect(repeatLabel({ frequency: 'MONTHLY', interval: 3, until: null })).toBe('Every 3 months');
+    expect(repeatLabel({ frequency: 'YEARLY', interval: 1, until: '2027-06-30' })).toMatch(/^Yearly until .*2027/);
+  });
+
+  it('moves between local months, across a year end', () => {
+    expect(localMonth(0, new Date(2026, 10, 22))).toBe('2026-11');
+    expect(localMonth(2, new Date(2026, 10, 22))).toBe('2027-01');
+    expect(localMonth(-11, new Date(2026, 10, 22))).toBe('2025-12');
+  });
+
+  it('takes the local day of a date-time', () => {
+    expect(localDay('2026-11-22T23:30')).toBe('2026-11-22');
   });
 });

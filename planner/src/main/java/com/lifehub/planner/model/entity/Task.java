@@ -1,6 +1,7 @@
 package com.lifehub.planner.model.entity;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -14,12 +15,17 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import com.lifehub.starter.persistence.AssignedIdEntity;
+import com.lifehub.starter.recurrence.Frequency;
 
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** A to-do in a workspace, optionally assigned to a member and due at a time. */
+/**
+ * A to-do in a workspace, optionally assigned to a member and due at a time. A recurring task is one occurrence
+ * of a series: completing it creates the next occurrence, due on the rule's next step after the later of its due
+ * time and the moment it was completed.
+ */
 @Entity
 @Table(name = "tasks")
 @Getter
@@ -63,6 +69,28 @@ public class Task extends AssignedIdEntity {
     /** When task.overdue was published for the current due time, or null. */
     @Column(name = "overdue_notified_at")
     private Instant overdueNotifiedAt;
+
+    /** How often the task repeats, or null for a one-off task. */
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "recurrence_frequency")
+    private Frequency recurrenceFrequency;
+
+    /** Every N days, weeks, months or years; null for a one-off task. */
+    @Column(name = "recurrence_interval")
+    private Integer recurrenceInterval;
+
+    /** The last local day an occurrence may be due on, or null for no end. */
+    @Column(name = "recurrence_until")
+    private LocalDate recurrenceUntil;
+
+    /** Due time of the series' first occurrence; occurrences are counted from it. Null for a one-off task. */
+    @Column(name = "series_anchor_at")
+    private Instant seriesAnchorAt;
+
+    /** The occurrence created when this one was completed, or null. */
+    @Column(name = "next_task_id")
+    private UUID nextTaskId;
 
     /** The member who created it. */
     @Column(name = "created_by_user_id", nullable = false, updatable = false)
@@ -128,6 +156,28 @@ public class Task extends AssignedIdEntity {
         this.completedByUserId = null;
         this.overdueNotifiedAt = null;
         this.updatedAt = now;
+    }
+
+    /**
+     * Makes the task repeat with this rule, counted from {@code anchor}, or a one-off task when {@code frequency}
+     * is null.
+     */
+    public void repeat(Frequency frequency, Integer interval, LocalDate until, Instant anchor, Instant now) {
+        this.recurrenceFrequency = frequency;
+        this.recurrenceInterval = frequency == null ? null : interval;
+        this.recurrenceUntil = frequency == null ? null : until;
+        this.seriesAnchorAt = frequency == null ? null : anchor;
+        this.updatedAt = now;
+    }
+
+    /** True for an occurrence of a recurring series. */
+    public boolean isRecurring() {
+        return recurrenceFrequency != null;
+    }
+
+    /** Records the occurrence created after this one, so completing it again never creates a second one. */
+    public void linkNext(UUID nextTaskId) {
+        this.nextTaskId = nextTaskId;
     }
 
     /** Records that task.overdue was published. */

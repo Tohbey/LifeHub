@@ -1,8 +1,8 @@
-package com.lifehub.planner.model.entity;
+package com.lifehub.starter.recurrence;
 
 import java.time.temporal.ChronoUnit;
 
-/** How often a recurring event repeats. */
+/** How often a recurring event, task or transaction repeats. */
 public enum Frequency {
     DAILY(ChronoUnit.DAYS),
     WEEKLY(ChronoUnit.WEEKS),
