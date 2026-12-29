@@ -39,7 +39,8 @@ pipeline {
                 dir('lifehub-web') {
                     // The Node and npm the Maven build installed, so the versions match.
                     withEnv(["PATH+NODE=${WORKSPACE}/lifehub-web/target/node"]) {
-                        sh 'npx playwright install --with-deps chromium'
+                        // The agent must already have Chromium's system libraries installed.
+                        sh 'npx playwright install chromium'
                         sh 'npx playwright test'
                     }
                 }

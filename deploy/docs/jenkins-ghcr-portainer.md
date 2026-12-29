@@ -9,7 +9,7 @@ The Docker host needs the existing shared network (default `homelab`), MySQL, Ka
 ## Jenkins
 
 1. Create a multibranch pipeline for this repository and set the script path to `deploy/Jenkinsfile`.
-2. Use an agent with JDK 21, Docker, Maven wrapper prerequisites and the system dependencies needed by Playwright. The integration tests use Docker.
+2. Use an agent with JDK 21, Docker, Maven wrapper prerequisites and Chromium's system libraries for Playwright. The pipeline downloads Chromium as the Jenkins user. The integration tests use Docker.
 3. The agent's Docker client must have access to publish to the selected GHCR namespace. Set the Jenkins parameter `GHCR_NAMESPACE` to the lowercase GitHub user or organization name.
 4. Run the `main` build. Its description shows the image tag after all pushes finish. Other branches run the build stages without publishing.
 
