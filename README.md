@@ -815,6 +815,8 @@ Rules:
 
 ## 15. Deployment with Docker Compose
 
+For Jenkins builds, GHCR images and Portainer deployment, follow the [homelab deployment guide](deploy/docs/jenkins-ghcr-portainer.md).
+
 LifeHub joins the existing homelab stack. It adds one container per module plus Kafka, and reuses `mysql`, `logto`, `npm` and the rest.
 
 ### Containers added
