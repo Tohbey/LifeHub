@@ -41,12 +41,6 @@ spring:
               predicates:
                 - Path=/api/v1/workspaces/*/shopping-lists/**,/api/v1/shopping-lists/**,/api/v1/shopping-items/**,/api/v1/workspaces/*/meals/**,/api/v1/workspaces/*/recipes/**
 
-            - id: document-inventory
-              uri: lb://document-inventory
-              order: 5
-              predicates:
-                - Path=/api/v1/workspaces/*/documents/**,/api/v1/workspaces/*/inventory/**,/api/v1/documents/**
-
             - id: notes
               uri: lb://notes
               order: 6
@@ -69,6 +63,54 @@ spring:
               filters:
                 - SetPath=/v3/api-docs/public
 
+            - id: openapi-notification
+              uri: lb://notification
+              order: 101
+              predicates:
+                - Path=/openapi/notification
+              filters:
+                - SetPath=/v3/api-docs/public
+
+            - id: openapi-finance
+              uri: lb://finance
+              order: 102
+              predicates:
+                - Path=/openapi/finance
+              filters:
+                - SetPath=/v3/api-docs/public
+
+            - id: openapi-planner
+              uri: lb://planner
+              order: 103
+              predicates:
+                - Path=/openapi/planner
+              filters:
+                - SetPath=/v3/api-docs/public
+
+            - id: openapi-shopping-meals
+              uri: lb://shopping-meals
+              order: 104
+              predicates:
+                - Path=/openapi/shopping-meals
+              filters:
+                - SetPath=/v3/api-docs/public
+
+            - id: openapi-audit
+              uri: lb://audit
+              order: 105
+              predicates:
+                - Path=/openapi/audit
+              filters:
+                - SetPath=/v3/api-docs/public
+
+            - id: openapi-notes
+              uri: lb://notes
+              order: 107
+              predicates:
+                - Path=/openapi/notes
+              filters:
+                - SetPath=/v3/api-docs/public
+
 server:
   port: 8089
 
@@ -79,11 +121,25 @@ springdoc:
     urls:
       - name: identity-workspace
         url: /openapi/identity-workspace
+      - name: notification
+        url: /openapi/notification
+      - name: finance
+        url: /openapi/finance
+      - name: planner
+        url: /openapi/planner
+      - name: shopping-meals
+        url: /openapi/shopping-meals
+      - name: audit
+        url: /openapi/audit
+      - name: notes
+        url: /openapi/notes
 
 lifehub:
   security:
     issuer: https://auth.homelab.dev/oidc
     audience: https://api.lifehub.homelab.dev
+    # PEM of the CA behind Logto's TLS certificate (mkcert). Empty: Java's normal trust.
+    ca-certificate: homelab-ca.pem
 
 eureka:
   client:

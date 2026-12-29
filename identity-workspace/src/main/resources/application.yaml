@@ -1,0 +1,85 @@
+spring:
+  application:
+    name: identity-workspace
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/lifehub_identity
+    username: ${MYSQL_USERNAME:root}
+    password: ${MYSQL_PASSWORD}
+  jpa:
+    # Liquibase owns the schema; Hibernate only checks it matches the entities (ADR 0003).
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.yaml
+    # Schema changes run as the migration user; the runtime user above has DML rights only (ADR 0003).
+    user: ${DB_MIGRATION_USER:root}
+    password: ${DB_MIGRATION_PASSWORD}
+  kafka:
+    bootstrap-servers: ${KAFKA_HOST:localhost}:${KAFKA_PORT:9092}
+    # Values are envelope JSON strings; keys are workspace or user IDs.
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USER:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:true}
+      mail.smtp.starttls.enable: true
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 10000
+  data:
+    web:
+      pageable:
+        default-page-size: 20
+        max-page-size: 100
+
+server:
+  port: 8080
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    # Register the container's IP: Docker hostnames are container IDs, which other containers cannot resolve.
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  health:
+    mail:
+      enabled: ${EMAIL_ENABLED:false}
+
+lifehub:
+  security:
+    issuer: https://auth.homelab.dev/oidc
+    audience: https://api.lifehub.homelab.dev
+    internal-audience: https://internal.lifehub.homelab.dev
+    # PEM of the CA behind Logto's TLS certificate (mkcert). Empty: Java's normal trust.
+    ca-certificate: homelab-ca.pem
+  invitations:
+    ttl: 7d
+  identity:
+    email:
+      # Verification emails go over SMTP (spring.mail.*). EMAIL_LOG_LINKS=true writes the link to the log
+      # instead, for testing without a mail server; development only.
+      enabled: ${EMAIL_ENABLED:false}
+      log-links: ${EMAIL_LOG_LINKS:false}
+      app-url: ${LIFEHUB_URL:http://localhost:8089}
+      from: ${MAIL_FROM:lifehub@localhost}
