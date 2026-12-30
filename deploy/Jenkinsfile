@@ -22,15 +22,47 @@ pipeline {
     }
 
     stages {
-        stage('Build and unit tests') {
-            steps {
-                // Java tests, the Angular unit tests (lifehub-web's ng-test execution) and the packaged jars.
-                sh './mvnw -B clean install'
+stage('Build and unit tests') {
+        steps {
+            withCredentials([
+                file(
+                    credentialsId: 'homelab-ca-pem',
+                    variable: 'HOMELAB_CA_FILE'
+                )
+            ]) {
+                sh '''
+                    set -eu
+
+                    # Find every Maven module and copy the CA certificate.
+                    find . -name pom.xml \
+                        -not -path './.git/*' \
+                        -not -path '*/target/*' \
+                        -print0 |
+                    while IFS= read -r -d '' pom; do
+                        module_dir=$(dirname "$pom")
+
+                        install -m 0644 \
+                            "$HOMELAB_CA_FILE" \
+                            "$module_dir/homelab-ca.pem"
+                    done
+
+                    # Remove temporary certificates after the build.
+                    cleanup() {
+                        find . -name homelab-ca.pem \
+                            -not -path './.git/*' \
+                            -delete
+                    }
+
+                    trap cleanup EXIT
+
+                    ./mvnw -B clean install
+                '''
             }
-            post {
-                always {
-                    junit allowEmptyResults: true, testResults: '**/target/surefire-reports/*.xml'
-                }
+        }
+        post {
+            always {
+                junit allowEmptyResults: true,
+                      testResults: '**/target/surefire-reports/*.xml'
             }
         }
 
