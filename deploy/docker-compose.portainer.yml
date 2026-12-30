@@ -1,0 +1,291 @@
+# Portainer stack: images are published by deploy/Jenkinsfile.
+x-healthcheck: &healthcheck
+  test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/$${SERVER_PORT} && printf 'GET /actuator/health/readiness HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+  interval: 15s
+  timeout: 5s
+  retries: 5
+  start_period: 90s
+
+services:
+  lifehub-service-registry:
+    image: ghcr.io/${GHCR_NAMESPACE:?Set GHCR_NAMESPACE}/lifehub-service-registry:${LIFEHUB_VERSION:?Set LIFEHUB_VERSION}
+    restart: unless-stopped
+    networks: [homelab]
+    environment:
+      SERVER_PORT: 8761
+    healthcheck: *healthcheck
+
+  identity-workspace:
+    image: ghcr.io/${GHCR_NAMESPACE:?Set GHCR_NAMESPACE}/lifehub-identity-workspace:${LIFEHUB_VERSION:?Set LIFEHUB_VERSION}
+    restart: unless-stopped
+    networks: [homelab]
+    depends_on:
+      lifehub-service-registry:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ${LOGTO_CA_HOST_PATH:?Set LOGTO_CA_HOST_PATH}
+        target: /run/secrets/logto-ca
+        read_only: true
+    environment:
+      SERVER_PORT: "8080"
+      LOGTO_ISSUER: "${LOGTO_ISSUER:-}"
+      LOGTO_AUDIENCE: "${LOGTO_AUDIENCE:-}"
+      LOGTO_CA_CERT: "/run/secrets/logto-ca"
+      LOGTO_INTERNAL_AUDIENCE: "${LOGTO_INTERNAL_AUDIENCE:-}"
+      MYSQL_HOST: "${MYSQL_HOST:-mysql}"
+      MYSQL_PORT: "${MYSQL_PORT:-3306}"
+      MYSQL_USERNAME: "${MYSQL_USERNAME:?Set MYSQL_USERNAME}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}"
+      DB_MIGRATION_USER: "${DB_MIGRATION_USER:?Set DB_MIGRATION_USER}"
+      DB_MIGRATION_PASSWORD: "${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD}"
+      KAFKA_HOST: "${KAFKA_HOST:-kafka}"
+      KAFKA_PORT: "${KAFKA_PORT:-29092}"
+      EUREKA_URL: "http://lifehub-service-registry:8761/eureka"
+      SPRINGDOC_API_DOCS_ENABLED: "true"
+      SPRINGDOC_SWAGGER_UI_ENABLED: "true"
+      LIFEHUB_URL: "${LIFEHUB_URL:-}"
+      EMAIL_ENABLED: "${EMAIL_ENABLED:-false}"
+      EMAIL_LOG_LINKS: "false"
+      MAIL_FROM: "${MAIL_FROM:-}"
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+    healthcheck: *healthcheck
+
+  notification:
+    image: ghcr.io/${GHCR_NAMESPACE:?Set GHCR_NAMESPACE}/lifehub-notification:${LIFEHUB_VERSION:?Set LIFEHUB_VERSION}
+    restart: unless-stopped
+    networks: [homelab]
+    depends_on:
+      lifehub-service-registry:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ${LOGTO_CA_HOST_PATH:?Set LOGTO_CA_HOST_PATH}
+        target: /run/secrets/logto-ca
+        read_only: true
+    environment:
+      SERVER_PORT: "8082"
+      LOGTO_ISSUER: "${LOGTO_ISSUER:-}"
+      LOGTO_AUDIENCE: "${LOGTO_AUDIENCE:-}"
+      LOGTO_INTERNAL_AUDIENCE: "${LOGTO_INTERNAL_AUDIENCE:-}"
+      LOGTO_CA_CERT: "/run/secrets/logto-ca"
+      LOGTO_M2M_CLIENT_ID: "${NOTIFICATION_LOGTO_M2M_CLIENT_ID:?Set NOTIFICATION_LOGTO_M2M_CLIENT_ID}"
+      LOGTO_M2M_CLIENT_SECRET: "${NOTIFICATION_LOGTO_M2M_CLIENT_SECRET:?Set NOTIFICATION_LOGTO_M2M_CLIENT_SECRET}"
+      IDENTITY_WORKSPACE_URL: "http://identity-workspace:8080"
+      MYSQL_HOST: "${MYSQL_HOST:-mysql}"
+      MYSQL_PORT: "${MYSQL_PORT:-3306}"
+      MYSQL_USERNAME: "${MYSQL_USERNAME:?Set MYSQL_USERNAME}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}"
+      DB_MIGRATION_PASSWORD: "${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD}"
+      KAFKA_HOST: "${KAFKA_HOST:-kafka}"
+      KAFKA_PORT: "${KAFKA_PORT:-29092}"
+      EUREKA_URL: "http://lifehub-service-registry:8761/eureka"
+      SPRINGDOC_API_DOCS_ENABLED: "true"
+      SPRINGDOC_SWAGGER_UI_ENABLED: "true"
+      LIFEHUB_URL: "${LIFEHUB_URL:-}"
+      EMAIL_ENABLED: "${EMAIL_ENABLED:-false}"
+      MAIL_FROM: "${MAIL_FROM:-}"
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+      LIFEHUB_NOTIFICATION_PUSH_ENABLED: "${LIFEHUB_NOTIFICATION_PUSH_ENABLED:-false}"
+      LIFEHUB_NOTIFICATION_PUSH_VAPIDPUBLICKEY: "${LIFEHUB_NOTIFICATION_PUSH_VAPIDPUBLICKEY:-}"
+      LIFEHUB_NOTIFICATION_PUSH_VAPIDPRIVATEKEY: "${LIFEHUB_NOTIFICATION_PUSH_VAPIDPRIVATEKEY:-}"
+      LIFEHUB_NOTIFICATION_PUSH_VAPIDSUBJECT: "${LIFEHUB_NOTIFICATION_PUSH_VAPIDSUBJECT:-}"
+    healthcheck: *healthcheck
+
+  finance:
+    image: ghcr.io/${GHCR_NAMESPACE:?Set GHCR_NAMESPACE}/lifehub-finance:${LIFEHUB_VERSION:?Set LIFEHUB_VERSION}
+    restart: unless-stopped
+    networks: [homelab]
+    depends_on:
+      lifehub-service-registry:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ${LOGTO_CA_HOST_PATH:?Set LOGTO_CA_HOST_PATH}
+        target: /run/secrets/logto-ca
+        read_only: true
+    environment:
+      SERVER_PORT: "8083"
+      LOGTO_ISSUER: "${LOGTO_ISSUER:-}"
+      LOGTO_AUDIENCE: "${LOGTO_AUDIENCE:-}"
+      LOGTO_INTERNAL_AUDIENCE: "${LOGTO_INTERNAL_AUDIENCE:-}"
+      LOGTO_CA_CERT: "/run/secrets/logto-ca"
+      LOGTO_M2M_CLIENT_ID: "${FINANCE_LOGTO_M2M_CLIENT_ID:?Set FINANCE_LOGTO_M2M_CLIENT_ID}"
+      LOGTO_M2M_CLIENT_SECRET: "${FINANCE_LOGTO_M2M_CLIENT_SECRET:?Set FINANCE_LOGTO_M2M_CLIENT_SECRET}"
+      IDENTITY_WORKSPACE_URL: "http://identity-workspace:8080"
+      MYSQL_HOST: "${MYSQL_HOST:-mysql}"
+      MYSQL_PORT: "${MYSQL_PORT:-3306}"
+      MYSQL_USERNAME: "${MYSQL_USERNAME:?Set MYSQL_USERNAME}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}"
+      DB_MIGRATION_USER: "${DB_MIGRATION_USER:?Set DB_MIGRATION_USER}"
+      DB_MIGRATION_PASSWORD: "${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD}"
+      KAFKA_HOST: "${KAFKA_HOST:-kafka}"
+      KAFKA_PORT: "${KAFKA_PORT:-29092}"
+      EUREKA_URL: "http://lifehub-service-registry:8761/eureka"
+      SPRINGDOC_API_DOCS_ENABLED: "true"
+      SPRINGDOC_SWAGGER_UI_ENABLED: "true"
+      LIFEHUB_FINANCE_SCHEDULERENABLED: "true"
+    healthcheck: *healthcheck
+
+  planner:
+    image: ghcr.io/${GHCR_NAMESPACE:?Set GHCR_NAMESPACE}/lifehub-planner:${LIFEHUB_VERSION:?Set LIFEHUB_VERSION}
+    restart: unless-stopped
+    networks: [homelab]
+    depends_on:
+      lifehub-service-registry:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ${LOGTO_CA_HOST_PATH:?Set LOGTO_CA_HOST_PATH}
+        target: /run/secrets/logto-ca
+        read_only: true
+    environment:
+      SERVER_PORT: "8084"
+      LOGTO_ISSUER: "${LOGTO_ISSUER:-}"
+      LOGTO_AUDIENCE: "${LOGTO_AUDIENCE:-}"
+      LOGTO_INTERNAL_AUDIENCE: "${LOGTO_INTERNAL_AUDIENCE:-}"
+      LOGTO_CA_CERT: "/run/secrets/logto-ca"
+      LOGTO_M2M_CLIENT_ID: "${PLANNER_LOGTO_M2M_CLIENT_ID:?Set PLANNER_LOGTO_M2M_CLIENT_ID}"
+      LOGTO_M2M_CLIENT_SECRET: "${PLANNER_LOGTO_M2M_CLIENT_SECRET:?Set PLANNER_LOGTO_M2M_CLIENT_SECRET}"
+      IDENTITY_WORKSPACE_URL: "http://identity-workspace:8080"
+      MYSQL_HOST: "${MYSQL_HOST:-mysql}"
+      MYSQL_PORT: "${MYSQL_PORT:-3306}"
+      MYSQL_USERNAME: "${MYSQL_USERNAME:?Set MYSQL_USERNAME}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}"
+      DB_MIGRATION_USER: "${DB_MIGRATION_USER:?Set DB_MIGRATION_USER}"
+      DB_MIGRATION_PASSWORD: "${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD}"
+      EUREKA_URL: "http://lifehub-service-registry:8761/eureka"
+      SPRINGDOC_API_DOCS_ENABLED: "true"
+      SPRINGDOC_SWAGGER_UI_ENABLED: "true"
+    healthcheck: *healthcheck
+
+  shopping-meals:
+    image: ghcr.io/${GHCR_NAMESPACE:?Set GHCR_NAMESPACE}/lifehub-shopping-meals:${LIFEHUB_VERSION:?Set LIFEHUB_VERSION}
+    restart: unless-stopped
+    networks: [homelab]
+    depends_on:
+      lifehub-service-registry:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ${LOGTO_CA_HOST_PATH:?Set LOGTO_CA_HOST_PATH}
+        target: /run/secrets/logto-ca
+        read_only: true
+    environment:
+      SERVER_PORT: "8085"
+      LOGTO_ISSUER: "${LOGTO_ISSUER:-}"
+      LOGTO_AUDIENCE: "${LOGTO_AUDIENCE:-}"
+      LOGTO_INTERNAL_AUDIENCE: "${LOGTO_INTERNAL_AUDIENCE:-}"
+      LOGTO_CA_CERT: "/run/secrets/logto-ca"
+      LOGTO_M2M_CLIENT_ID: "${SHOPPING_MEALS_LOGTO_M2M_CLIENT_ID:?Set SHOPPING_MEALS_LOGTO_M2M_CLIENT_ID}"
+      LOGTO_M2M_CLIENT_SECRET: "${SHOPPING_MEALS_LOGTO_M2M_CLIENT_SECRET:?Set SHOPPING_MEALS_LOGTO_M2M_CLIENT_SECRET}"
+      IDENTITY_WORKSPACE_URL: "http://identity-workspace:8080"
+      MYSQL_HOST: "${MYSQL_HOST:-mysql}"
+      MYSQL_PORT: "${MYSQL_PORT:-3306}"
+      MYSQL_USERNAME: "${MYSQL_USERNAME:?Set MYSQL_USERNAME}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}"
+      DB_MIGRATION_USER: "${DB_MIGRATION_USER:?Set DB_MIGRATION_USER}"
+      DB_MIGRATION_PASSWORD: "${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD}"
+      EUREKA_URL: "http://lifehub-service-registry:8761/eureka"
+      SPRINGDOC_API_DOCS_ENABLED: "true"
+      SPRINGDOC_SWAGGER_UI_ENABLED: "true"
+    healthcheck: *healthcheck
+
+  audit:
+    image: ghcr.io/${GHCR_NAMESPACE:?Set GHCR_NAMESPACE}/lifehub-audit:${LIFEHUB_VERSION:?Set LIFEHUB_VERSION}
+    restart: unless-stopped
+    networks: [homelab]
+    depends_on:
+      lifehub-service-registry:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ${LOGTO_CA_HOST_PATH:?Set LOGTO_CA_HOST_PATH}
+        target: /run/secrets/logto-ca
+        read_only: true
+    environment:
+      SERVER_PORT: "8086"
+      LOGTO_ISSUER: "${LOGTO_ISSUER:-}"
+      LOGTO_AUDIENCE: "${LOGTO_AUDIENCE:-}"
+      LOGTO_INTERNAL_AUDIENCE: "${LOGTO_INTERNAL_AUDIENCE:-}"
+      LOGTO_CA_CERT: "/run/secrets/logto-ca"
+      AUDIT_LOGTO_M2M_CLIENT_ID: "${AUDIT_LOGTO_M2M_CLIENT_ID:?Set AUDIT_LOGTO_M2M_CLIENT_ID}"
+      AUDIT_LOGTO_M2M_CLIENT_SECRET: "${AUDIT_LOGTO_M2M_CLIENT_SECRET:?Set AUDIT_LOGTO_M2M_CLIENT_SECRET}"
+      IDENTITY_WORKSPACE_URL: "http://identity-workspace:8080"
+      MYSQL_HOST: "${MYSQL_HOST:-mysql}"
+      MYSQL_PORT: "${MYSQL_PORT:-3306}"
+      MYSQL_USERNAME: "${MYSQL_USERNAME:?Set MYSQL_USERNAME}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}"
+      DB_MIGRATION_USER: "${DB_MIGRATION_USER:?Set DB_MIGRATION_USER}"
+      DB_MIGRATION_PASSWORD: "${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD}"
+      EUREKA_URL: "http://lifehub-service-registry:8761/eureka"
+      SPRINGDOC_API_DOCS_ENABLED: "true"
+      SPRINGDOC_SWAGGER_UI_ENABLED: "true"
+    healthcheck: *healthcheck
+
+  notes:
+    image: ghcr.io/${GHCR_NAMESPACE:?Set GHCR_NAMESPACE}/lifehub-notes:${LIFEHUB_VERSION:?Set LIFEHUB_VERSION}
+    restart: unless-stopped
+    networks: [homelab]
+    depends_on:
+      lifehub-service-registry:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ${LOGTO_CA_HOST_PATH:?Set LOGTO_CA_HOST_PATH}
+        target: /run/secrets/logto-ca
+        read_only: true
+    environment:
+      SERVER_PORT: "8088"
+      LOGTO_ISSUER: "${LOGTO_ISSUER:-}"
+      LOGTO_AUDIENCE: "${LOGTO_AUDIENCE:-}"
+      LOGTO_INTERNAL_AUDIENCE: "${LOGTO_INTERNAL_AUDIENCE:-}"
+      LOGTO_CA_CERT: "/run/secrets/logto-ca"
+      NOTES_LOGTO_M2M_CLIENT_ID: "${NOTES_LOGTO_M2M_CLIENT_ID:?Set NOTES_LOGTO_M2M_CLIENT_ID}"
+      NOTES_LOGTO_M2M_CLIENT_SECRET: "${NOTES_LOGTO_M2M_CLIENT_SECRET:?Set NOTES_LOGTO_M2M_CLIENT_SECRET}"
+      IDENTITY_WORKSPACE_URL: "http://identity-workspace:8080"
+      MYSQL_HOST: "${MYSQL_HOST:-mysql}"
+      MYSQL_PORT: "${MYSQL_PORT:-3306}"
+      MYSQL_USERNAME: "${MYSQL_USERNAME:?Set MYSQL_USERNAME}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}"
+      DB_MIGRATION_USER: "${DB_MIGRATION_USER:?Set DB_MIGRATION_USER}"
+      DB_MIGRATION_PASSWORD: "${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD}"
+      EUREKA_URL: "http://lifehub-service-registry:8761/eureka"
+      SPRINGDOC_API_DOCS_ENABLED: "true"
+      SPRINGDOC_SWAGGER_UI_ENABLED: "true"
+    healthcheck: *healthcheck
+
+  lifehub-app:
+    image: ghcr.io/${GHCR_NAMESPACE:?Set GHCR_NAMESPACE}/lifehub-app:${LIFEHUB_VERSION:?Set LIFEHUB_VERSION}
+    restart: unless-stopped
+    networks: [homelab]
+    depends_on:
+      lifehub-service-registry:
+        condition: service_healthy
+      identity-workspace:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ${LOGTO_CA_HOST_PATH:?Set LOGTO_CA_HOST_PATH}
+        target: /run/secrets/logto-ca
+        read_only: true
+    environment:
+      SERVER_PORT: "8089"
+      LOGTO_ISSUER: "${LOGTO_ISSUER:-}"
+      LOGTO_AUDIENCE: "${LOGTO_AUDIENCE:-}"
+      LOGTO_CA_CERT: "/run/secrets/logto-ca"
+      EUREKA_URL: "http://lifehub-service-registry:8761/eureka"
+      SPRINGDOC_API_DOCS_ENABLED: "true"
+      SPRINGDOC_SWAGGER_UI_ENABLED: "true"
+    healthcheck: *healthcheck
+
+networks:
+  homelab:
+    name: ${HOMELAB_NETWORK:-homelab}
+    external: true
