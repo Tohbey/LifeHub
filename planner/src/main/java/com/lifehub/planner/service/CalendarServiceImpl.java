@@ -118,7 +118,8 @@ class CalendarServiceImpl implements CalendarService {
         // foreign key, so it must be in the database first (JPA would otherwise insert it only at commit).
         CalendarEvent event = calendarEvents.saveAndFlush(new CalendarEvent(Ids.newId(), workspaceId, request.title().strip(),
                 blankToNull(request.description()), blankToNull(request.location()), request.startsAt(),
-                request.endsAt(), request.allDay(), request.reminderMinutesBefore(), caller.userId(), clock.instant()));
+                request.endsAt(), Boolean.TRUE.equals(request.allDay()), request.reminderMinutesBefore(), caller.userId(),
+                clock.instant()));
         if (request.recurrence() != null) {
             // The first occurrence is the start itself, which is not in the past, so the reminder stays on it.
             event.repeat(request.recurrence().frequency(), request.recurrence().interval(), request.recurrence().until());
