@@ -93,15 +93,32 @@ pipeline {
                     if (!(params.GHCR_NAMESPACE ==~ /[a-z0-9][a-z0-9_-]*/)) {
                         error('Set GHCR_NAMESPACE to the lowercase GitHub owner name.')
                     }
+
                     def tag = "sha-${env.GIT_COMMIT.take(12)}"
                     def services = ['lifehub-service-registry', 'identity-workspace', 'notification',
                                     'finance', 'planner', 'shopping-meals', 'audit', 'notes', 'lifehub-app']
-                    services.each { service ->
-                        def imageName = service.startsWith('lifehub-') ? service : "lifehub-${service}"
-                        def image = "ghcr.io/${params.GHCR_NAMESPACE}/${imageName}:${tag}"
-                        sh "docker build -t ${image} ${service}"
-                        sh "docker push ${image}"
+
+                    withCredentials([usernamePassword(
+                        credentialsId: 'ghcr-publish',
+                        usernameVariable: 'GHCR_USER',
+                        passwordVariable: 'GHCR_TOKEN'
+                    )]) {
+                        sh '''
+                            echo "$GHCR_TOKEN" | docker login ghcr.io \
+                                --username "$GHCR_USER" \
+                                --password-stdin
+                        '''
+
+                        services.each { service ->
+                            def imageName = service.startsWith('lifehub-') ? service : "lifehub-${service}"
+                            def image = "ghcr.io/${params.GHCR_NAMESPACE}/${imageName}:${tag}"
+                            sh "docker build -t ${image} ${service}"
+                            sh "docker push ${image}"
+                        }
+
+                        sh 'docker logout ghcr.io'
                     }
+
                     currentBuild.description = tag
                 }
             }
