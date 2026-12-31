@@ -37,14 +37,14 @@ pipeline {
                         find . -name pom.xml \
                             -not -path './.git/*' \
                             -not -path '*/target/*' \
-                            -print0 |
-                        while IFS= read -r -d '' pom; do
-                            module_dir=$(dirname "$pom")
-
-                            install -m 0644 \
-                                "$HOMELAB_CA_FILE" \
-                                "$module_dir/homelab-ca.pem"
-                        done
+                            -exec sh -c '
+                                for pom do
+                                    module_dir=$(dirname "$pom")
+                                    install -m 0644 \
+                                        "$HOMELAB_CA_FILE" \
+                                        "$module_dir/homelab-ca.pem"
+                                done
+                            ' sh {} +
 
                         # Remove temporary certificates after the build.
                         cleanup() {
