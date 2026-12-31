@@ -110,7 +110,8 @@ class NotesIntegrationTest {
 
         // Bob may edit the shared note's text, but not make it personal or delete it.
         mvc.perform(put(path("/notes/" + wifi)).with(user("bob")).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"title\":\"Wi-Fi\",\"body\":\"pass: new\",\"visibility\":\"SHARED\"}"))
+                        .content("{\"title\":\"Wi-Fi\",\"body\":\"pass: new\",\"visibility\":\"SHARED\","
+                                + "\"tags\":[\"admin\",\"home\"]}"))
                 .andExpect(status().isOk());
         mvc.perform(put(path("/notes/" + wifi)).with(user("bob")).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"Wi-Fi\",\"visibility\":\"PERSONAL\"}"))

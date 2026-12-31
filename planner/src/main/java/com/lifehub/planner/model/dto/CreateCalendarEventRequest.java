@@ -21,7 +21,7 @@ public record CreateCalendarEventRequest(
         @Size(max = 200) String location,
         @NotNull Instant startsAt,
         @NotNull Instant endsAt,
-        boolean allDay,
+        Boolean allDay,
         @PositiveOrZero @Max(40320) Integer reminderMinutesBefore,
         @Size(max = 50) List<@NotNull UUID> attendeeUserIds,
         @Valid RecurrenceDTO recurrence) {

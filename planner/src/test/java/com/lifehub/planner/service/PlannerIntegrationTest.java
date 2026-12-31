@@ -107,7 +107,7 @@ class PlannerIntegrationTest {
         String taskId = json.readTree(mvc.perform(post(path("/tasks")).with(user("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"title\":\"Pay bill\",\"assigneeUserId\":\"%s\",\"dueAt\":\"%s\"}"
-                        .formatted(bob, Instant.now().minusSeconds(60))))
+                        .formatted(bob, Instant.now().minusSeconds(30))))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asString();
 
         scheduler.announceOverdueTasks();
